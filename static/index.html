@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storybook</title>
+<style>
+@font-face{font-family:"Luckiest";src:url("/fonts/LuckiestGuy-Regular.ttf") format("truetype");font-display:swap}
+@font-face{font-family:"Fredoka";src:url("/fonts/Fredoka[wdth,wght].ttf") format("truetype");font-weight:300 700;font-display:swap}
+:root{
+  --bg:#fff7e8; --panel:#ffffff; --ink:#2d3047; --muted:#7b7591; --line:#f0e2c8;
+  --accent:#ff6b6b; --accent-ink:#fff; --soft:#fff1d6; --ok:#58c468; --warn:#ff8c42; --err:#d64545;
+  --sky:#4d96ff; --sun:#ffc93c; --grass:#58c468; --grape:#9b5de5; --pink:#ff69b4;
+  --radius:22px; --shadow:0 3px 0 rgba(45,48,71,.08),0 10px 24px rgba(255,140,66,.12);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#1f1b33; --panel:#2a2544; --ink:#fff4e0; --muted:#b9b0d6; --line:#3d3660;
+  --accent:#ff7b7b; --soft:#342d55; --shadow:none;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Fredoka,system-ui,sans-serif;font-weight:450;
+  background-image:radial-gradient(circle at 12px 12px, rgba(255,201,60,.18) 3px, transparent 4px);background-size:44px 44px}
+h1,h2,h3{font-family:Luckiest,Fredoka,sans-serif;font-weight:400;margin:0;letter-spacing:.02em}
+h2{color:var(--grape)} h3{color:var(--sky)}
+.rainbow span:nth-child(7n+1){color:#ff6b6b}.rainbow span:nth-child(7n+2){color:#ff8c42}.rainbow span:nth-child(7n+3){color:#ffc93c}.rainbow span:nth-child(7n+4){color:#58c468}.rainbow span:nth-child(7n+5){color:#4d96ff}.rainbow span:nth-child(7n+6){color:#9b5de5}.rainbow span:nth-child(7n){color:#ff69b4}
+.rainbow{-webkit-text-stroke:1.5px #3a2416;paint-order:stroke fill}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+aside{border-right:3px dashed var(--line);padding:22px 16px;background:var(--panel)}
+aside h1{font-size:34px;margin-bottom:4px}
+aside .tag{color:var(--muted);font-size:13px;margin-bottom:18px}
+.lib{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.lib a{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;text-decoration:none;color:inherit;cursor:pointer}
+.lib a:hover,.lib a.on{background:var(--soft)}
+.lib img,.lib .ph{width:44px;height:32px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}
+.lib .t{font-weight:700;font-size:14px;line-height:1.2}
+.lib .s{font-size:12px;color:var(--muted)}
+main{padding:28px 32px 80px;max-width:1200px}
+.btn{border:2px solid var(--line);background:var(--panel);padding:9px 18px;border-radius:999px;cursor:pointer;font-weight:600;box-shadow:0 3px 0 var(--line);transition:transform .08s}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:#e85555;color:var(--accent-ink);box-shadow:0 4px 0 #d94848}
+.btn.small{padding:5px 11px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.card{background:var(--panel);border:3px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px}
+label{display:block;font-weight:700;font-size:14px;margin:14px 0 6px}
+.hint{color:var(--muted);font-size:13px;font-weight:400}
+input[type=text],select,textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px}
+textarea{resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.status{display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:12px;background:var(--soft);margin:12px 0;font-weight:600}
+.status.err{color:var(--err)}
+.bar{flex:1;height:8px;background:var(--line);border-radius:9px;overflow:hidden;max-width:320px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#ff6b6b,#ffc93c,#58c468,#4d96ff,#9b5de5);width:0;transition:width .4s}
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
+.page{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.page .pic{aspect-ratio:16/9.14;background:var(--soft);display:grid;place-items:center;color:var(--muted);position:relative}
+.portrait .page .pic{aspect-ratio:9/15.75}
+.page .pic img{width:100%;height:100%;object-fit:cover;display:block}
+.page .num{position:absolute;top:10px;left:10px;background:var(--accent);color:#fff;font:15px Luckiest,sans-serif;padding:5px 12px 2px;border-radius:999px;border:3px solid #fff}
+.page .stale{position:absolute;top:8px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px}
+.page .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
+.page textarea{font-size:14px}
+.page details summary{cursor:pointer;color:var(--muted);font-size:13px}
+.page .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:auto}
+.page .dur{color:var(--muted);font-size:12px;margin-left:auto}
+.video{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0 18px}
+video{width:100%;max-height:70vh;border-radius:var(--radius);background:#000}
+.empty{color:var(--muted);text-align:center;padding:60px 20px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--soft);font-size:12px;font-weight:700;color:var(--muted)}
+.hidden{display:none!important}
+.chip{display:inline-block;border:2px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 11px;margin:3px 4px 3px 0;font-size:13px;font-weight:600;cursor:pointer;user-select:none}
+.chip.on{background:var(--sun);border-color:#e6b22f}
+.tracks{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;margin-top:14px}
+.track{display:flex;flex-direction:column;gap:8px}
+.track audio{width:100%;height:36px}
+.track .nm{font:20px Luckiest,sans-serif;color:var(--grape);letter-spacing:.02em;border:0;background:transparent;padding:0}
+.msec{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed var(--line)}
+.msec:last-child{border-bottom:0}
+.msec b{min-width:110px}
+.msec select{width:auto;min-width:220px}
+.page select.mood{width:auto;font-size:12px;padding:3px 8px;border-radius:999px}
+.vlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:14px}
+.vcard{display:flex;flex-direction:column;gap:10px}
+.vcard .nm{font:22px Luckiest,sans-serif;color:var(--grape);letter-spacing:.02em}
+.vcard .play{width:auto;height:auto;padding:7px 14px;border-radius:999px;font-size:14px}
+.readme{background:var(--soft);border-radius:14px;padding:12px 16px;font-size:16px;line-height:1.6}
+.vrow{display:flex;gap:8px;align-items:center}
+.vrow select{flex:1;min-width:0}
+.play{flex:none;width:40px;height:40px;padding:0;border-radius:50%;font-size:15px;background:var(--sun);border-color:#e6b22f;box-shadow:0 3px 0 #d9a520}
+.play.on{background:var(--accent);border-color:#e85555;color:#fff}
+.cast{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-top:12px}
+.sheet{border:3px dashed var(--line);border-radius:18px;padding:10px;text-align:center;background:var(--bg)}
+.sheet.has{border-style:solid;border-color:var(--grass)}
+.sheet .im{aspect-ratio:3/4;border-radius:12px;background:#fff;display:grid;place-items:center;overflow:hidden;color:var(--muted);font-size:13px;margin-bottom:8px}
+.sheet .im img{width:100%;height:100%;object-fit:contain}
+.sheet .nm{font:18px Luckiest,sans-serif;letter-spacing:.02em;color:var(--sky)}
+.sheet .acts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.sheet input[type=file]{display:none}
+.sheet:focus{outline:3px solid var(--sun);outline-offset:2px}
+.sheet.drop{border-color:var(--sky);border-style:solid;background:var(--soft)}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:14px}
+.person{display:flex;flex-direction:column;gap:8px}
+.person .im{aspect-ratio:3/4;max-height:260px}
+.person input.nmin{font:20px Luckiest,sans-serif;letter-spacing:.02em;color:var(--sky);text-align:center}
+.person textarea{font-size:14px}
+.fmt{margin-top:10px;background:var(--soft);border-radius:14px;padding:10px 14px}
+.fmt summary{cursor:pointer;font-weight:600;font-size:14px}
+.fmt pre{white-space:pre-wrap;font-size:13px;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:10px;margin:8px 0 0}
+.page .crowd{position:absolute;bottom:8px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 9px;border-radius:9px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sheet .ds{font-size:12px;color:var(--muted);line-height:1.3;margin-top:4px}
+.page .refs{position:absolute;bottom:8px;left:8px;background:rgba(88,196,104,.95);color:#fff;font-size:11px;font-weight:700;padding:2px 9px;border-radius:9px}
+@media (max-width:820px){.wrap{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside>
+    <h1 class="rainbow" id="logo">Storybook</h1>
+    <div class="tag">Your story → pictures + voice → video ✨<br>100% on this Mac, free.</div>
+    <button class="btn primary" style="width:100%" onclick="showNew()">+ New story</button>
+    <button class="btn" style="width:100%;margin-top:8px" onclick="showCast()">🧒 Characters</button>
+    <button class="btn" style="width:100%;margin-top:8px" onclick="showVoices()">🎙️ Voices</button>
+    <button class="btn" style="width:100%;margin-top:8px" onclick="showMusic()">🎵 Music</button>
+    <div class="lib" id="lib"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<template id="tpl-new">
+  <h2>New story</h2>
+  <div class="card" style="margin-top:16px">
+    <label>Title</label>
+    <input type="text" id="n-title" placeholder="Aitana y el Valle de los Dinosaurios">
+    <label>Story <span class="hint">— paste it here. Each paragraph becomes a page (long ones get split).</span></label>
+    <textarea id="n-story" rows="14" placeholder="Había una vez…"></textarea>
+    <details class="fmt"><summary>✏️ Want to choose each picture? Add a <b>[Imagen: …]</b> line under each page</summary>
+      <div class="hint" style="margin-top:8px">Write the page's text, then on its own line what the picture shows. Only the characters named there are painted
+        — keep it to <b>4 or fewer</b> per picture (that's the most the model can keep looking right). <b>[Portada: …]</b> sets the cover. The picture lines aren't read aloud.</div>
+<pre>[Portada: Aitana y Chiwini frente a un castillo hecho de estrellas]
+Una mañana de sol, Aitana despertó con un ruido extraño en el jardín.
+[Imagen: Aitana en pijama mira por la ventana; abajo Chiwini ladra junto al árbol de mango]
+Rohan y Sarita llegaron corriendo. —¡Es una misión! —gritó Sarita.
+[Imagen: Rohan y Sarita corren por el jardín hacia Aitana, luz dorada de la mañana]</pre>
+      <div class="toolbar" style="margin:8px 0 0"><button class="btn small" type="button" onclick="copyWriterPrompt()">📋 Copy a prompt for ChatGPT / Claude</button>
+        <span class="hint" id="wp-msg">Paste it there with your story idea and it writes the story in this format, with your saved characters.</span></div>
+    </details>
+    <div class="row">
+      <div><label>Language</label>
+        <select id="n-lang" onchange="fillVoices('n-voice', this.value)"><option value="es">Español</option><option value="en">English</option></select></div>
+      <div><label>Voice</label><div class="vrow"><select id="n-voice"></select>
+        <button class="btn small play" type="button" title="Listen to this voice" onclick="playSample('n-voice', 0.92, this, $('#n-lang').value)">▶</button></div></div>
+      <div><label>Picture style</label><select id="n-style"></select></div>
+      <div><label>Shape</label>
+        <select id="n-orient"><option value="landscape">Horizontal 16:9 (YouTube/TV)</option><option value="portrait">Vertical 9:16 (Reels)</option></select></div>
+    </div>
+    <label>Characters</label>
+    <div class="hint">Your saved characters join automatically when the story mentions them by name — same look in every story.
+      <a href="#" onclick="showCast();return false">Edit characters</a></div>
+    <div class="chips" id="n-people"></div>
+    <label>Extra characters just for this story <span class="hint">— optional, one per line, “Name: how they look”. To reuse one in later stories, add it under 🧒 Characters instead.</span></label>
+    <textarea id="n-chars" rows="3" placeholder="Don Paco: abuelo de barba blanca, sombrero de paja"></textarea>
+    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="n-caps" checked> Show the story text on screen</label>
+    <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin-top:0"><input type="checkbox" id="n-read" checked> Read-along: highlight each word as it's spoken</label>
+    <div class="toolbar"><button class="btn primary" onclick="createProject()">Create pages →</button>
+      <span class="hint">Next you can review and edit each page before generating.</span></div>
+  </div>
+</template>
+
+<script>
+let OPT = null, CUR = null, POLL = null, CAST = {sheets:{}, klein:false}, MLIB = {tracks:[], moods:{}};
+const $ = s => document.querySelector(s);
+const api = async (url, opt={}) => {
+  const r = await fetch(url, {headers: opt.body && !(opt.body instanceof FormData) ? {'Content-Type':'application/json'} : {}, ...opt});
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch{}; throw new Error(m) }
+  return r.json();
+};
+const esc = s => (s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const file = rel => `/files/${CUR.id}/${rel}`;
+
+async function boot(){
+  OPT = await api('/api/options');
+  await loadLib();
+  const id = location.hash.slice(1);
+  id === 'characters' ? showCast() : id === 'voices' ? showVoices() : id === 'music' ? showMusic() : id ? openProject(id) : showNew();
+}
+async function loadLib(){
+  const list = await api('/api/projects');
+  $('#lib').innerHTML = list.map(p => `<a onclick="openProject('${p.id}')" class="${CUR&&CUR.id===p.id?'on':''}">
+      ${p.cover ? `<img src="/files/${p.id}/${p.cover}">` : '<span class="ph"></span>'}
+      <span><div class="t">${esc(p.title)}</div><div class="s">${p.pages} pages${p.video?' · 🎬':''}</div></span></a>`).join('')
+    || '<div class="hint" style="padding:8px">No stories yet.</div>';
+}
+let SAMPLE = null;
+function playSample(selId, speed, btn, lang){ playVoice($('#'+selId).value, speed, btn, lang) }
+function playVoice(vid, speed, btn, lang='es'){
+  const was = SAMPLE && SAMPLE.btn === btn, label = btn.dataset.label || '▶';
+  if (SAMPLE) { SAMPLE.audio.pause(); SAMPLE.btn.textContent = SAMPLE.btn.dataset.label || '▶'; SAMPLE.btn.classList.remove('on'); SAMPLE = null; }
+  if (was) return;                                   // second click = stop
+  const a = new Audio(`/api/voices/${encodeURIComponent(vid)}/sample?speed=${speed}&lang=${lang}`);
+  SAMPLE = {audio: a, btn}; btn.textContent = vid.startsWith('cb:') ? '… (~20 s)' : '…'; btn.classList.add('on');
+  a.onplaying = () => { if (SAMPLE && SAMPLE.audio === a) btn.textContent = '■' };
+  a.onended = a.onerror = () => { btn.textContent = label; btn.classList.remove('on'); if (SAMPLE && SAMPLE.audio === a) SAMPLE = null };
+  a.play().catch(() => {});
+}
+function fillVoices(id, lang, sel){
+  $('#'+id).innerHTML = OPT.voices.filter(v => v.lang===lang || v.lang==='any').map(v => `<option value="${v.id}" ${v.id===sel?'selected':''}>${v.label}</option>`).join('');
+}
+function showNew(){
+  CUR = null; clearInterval(POLL); location.hash = '';
+  $('#main').innerHTML = $('#tpl-new').innerHTML;
+  fillVoices('n-voice', 'es');
+  $('#n-style').innerHTML = OPT.styles.map(s => `<option>${s}</option>`).join('');
+  $('#n-chars').value = '';
+  api('/api/cast').then(c => { CAST = c; $('#n-people') && ($('#n-people').innerHTML =
+    c.people.map(p => `<span class="pill">${c.sheets[slug(p.name)]?'🧩 ':''}${esc(p.name)}</span>`).join('') || '<span class="hint">None yet.</span>') });
+  loadLib();
+}
+function writerPrompt(lang){
+  const people = CAST.people.map(c => `- ${c.name}: ${c.description}`).join('\n') || '- (inventa los personajes)';
+  if (lang === 'en') return `Write a children's story about: [YOUR IDEA HERE]
+
+Format (important):
+- First line: [Cover: …] describing the cover picture (with action too: e.g. running toward the castle).
+- Then the pages. Each page is 1–3 sentences (at most 45 words) that will be read aloud.
+- Right under each page, on its own line: [Image: …] saying what the illustration shows — who is in it (by exact name), what they are doing at that moment, where, and the light or time of day.
+- Every picture is a moment of action, like a film still: characters move and interact (run, point, hold hands, look at each other, crouch, hug, hold something). Avoid characters just standing "in front of" something.
+- Picture rules: at most 4 named characters per picture (fewer is better); always use their exact names; don't describe their looks or clothes (we already have their drawings); no dialogue or written words in the picture.
+- When the mood of the story changes (and at the start), add on its own line [Music: X], where X is one of: adventure, action, mystery, tension, happy, magic, tender, triumph, calm, lullaby. Use it sparingly: each mood should last several pages.
+- Return only the story in this format, no title or comments.
+
+Characters:
+${people}`;
+  return `Escribe un cuento infantil sobre: [TU IDEA AQUÍ]
+
+Formato (importante):
+- Primera línea: [Portada: …] describiendo la ilustración de la portada (también con acción: por ejemplo, corriendo hacia el castillo).
+- Luego las páginas. Cada página son 1 a 3 oraciones (máximo 45 palabras) que se leerán en voz alta.
+- Justo debajo de cada página, en su propia línea: [Imagen: …] diciendo qué muestra la ilustración: quién aparece (con su nombre exacto), qué está haciendo en ese momento, dónde, y la luz u hora del día.
+- Cada imagen es un momento de acción, como un fotograma de película: los personajes se mueven e interactúan (corren, señalan, se toman de la mano, se miran, se agachan, abrazan, sostienen algo). Evita escenas de personajes solo parados "frente a" algo.
+- Reglas de las imágenes: máximo 4 personajes con nombre por imagen (mejor menos); usa siempre sus nombres exactos; no describas su aspecto ni su ropa (ya tenemos sus dibujos); nada de diálogos ni letras escritas en la imagen.
+- Cuando cambie el ambiente del cuento (y al principio), escribe en su propia línea [Música: X], donde X es uno de: aventura, acción, misterio, tensión, alegre, mágica, tierna, triunfo, calma, para dormir. Úsalo pocas veces: cada ambiente debe durar varias páginas.
+- Devuelve solo el cuento en este formato, sin título ni comentarios.
+
+Personajes:
+${people}`;
+}
+async function copyWriterPrompt(){
+  const t = writerPrompt($('#n-lang').value);
+  try { await navigator.clipboard.writeText(t); $('#wp-msg').textContent = '✅ Copied! Paste it in ChatGPT or Claude, replace [TU IDEA AQUÍ], then paste the result above.'; }
+  catch { prompt('Copy this:', t); }
+}
+async function createProject(){
+  try{
+    const p = await api('/api/projects', {method:'POST', body: JSON.stringify({
+      title: $('#n-title').value, story: $('#n-story').value, lang: $('#n-lang').value,
+      voice: $('#n-voice').value, style: $('#n-style').value, orientation: $('#n-orient').value,
+      characters: $('#n-chars').value, captions: $('#n-caps').checked, read_along: $('#n-read').checked })});
+    openProject(p.id);
+  }catch(e){ alert(e.message) }
+}
+
+async function openProject(id){
+  location.hash = id;
+  [CUR, CAST, MLIB] = await Promise.all([api('/api/projects/'+id), api('/api/cast'), api('/api/music')]);
+  render(); loadLib(); startPoll();
+}
+function busy(){ const j = CUR && CUR.job; return j && (j.state==='queued' || j.state==='running') }
+
+function render(){
+  const p = CUR, j = p.job;
+  const done = p.slides.filter(s => s.image && s.audio).length;
+  const total = p.slides.length;
+  const stale = p.slides.some(s => s.image_stale || s.audio_stale || !s.image || !s.audio);
+  $('#main').innerHTML = `
+    <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap">
+      <h2 class="rainbow" style="font-size:40px">${rainbow(p.title)}</h2>
+      <span class="pill">${total-1} pages + cover</span><span class="pill">${p.style}</span>
+      <span class="pill">${p.orientation==='portrait'?'Vertical 9:16':'Horizontal 16:9'}</span>
+    </div>
+    ${statusHtml(j)}
+    ${p.video ? `<div class="video"><video controls preload="metadata" src="${file(p.video)}#t=0.5"></video>
+       <div class="toolbar" style="margin:0"><a class="btn primary" href="/api/projects/${p.id}/download">⬇ Download MP4</a>
+       ${p.video_stale ? '<span class="pill" style="color:var(--warn)">Pages changed — rebuild the video to include edits</span>' : ''}</div></div>` : ''}
+    <div class="card">
+      <div class="row">
+        <div><label>Voice</label><div class="vrow"><select id="p-voice" onchange="saveSettings()"></select>
+          <button class="btn small play" type="button" title="Listen to this voice at this speed" onclick="playSample('p-voice', $('#p-speed').value, this, CUR.lang)">▶</button></div></div>
+        <div><label>Speed <span class="hint" id="spv">${p.speed}</span></label>
+          <input type="range" id="p-speed" min="0.7" max="1.2" step="0.02" value="${p.speed}" oninput="spv.textContent=this.value" onchange="saveSettings()" style="width:100%"></div>
+        <div><label>Ending card</label><input type="text" id="p-end" value="${esc(p.end_text)}" placeholder="auto: ¡Continuará...! / ¡Fin!" onchange="saveSettings()"></div>
+      </div>
+      <div style="display:flex;gap:22px;flex-wrap:wrap">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-caps" ${p.captions?'checked':''} onchange="saveSettings()"> Show the story text on screen</label>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-read" ${p.read_along!==false?'checked':''} onchange="saveSettings()"> Read-along word highlight</label></div>
+      <div class="toolbar">
+        <button class="btn primary" ${busy()?'disabled':''} onclick="act('generate')">${done===0?'✨ Generate everything':(j&&j.state==='stopped'&&stale)?`▶ Continue (${total-done} left)`:stale?'✨ Generate missing / changed':'✨ Re-check & rebuild'}</button>
+        <button class="btn" ${busy()||!p.slides.every(s=>s.image)?'disabled':''} onclick="act('video')">🎬 Rebuild video only</button>
+        <button class="btn" ${busy()||!p.slides.some(s=>s.audio)?'disabled':''} onclick="act('audit')" title="Listen to every page with Whisper and compare it with the text; recorded voices are re-narrated where they differ">🔎 Check narration</button>
+        <span class="hint">${done}/${total} pages ready. Tip: edit text or prompts below first — pictures take ~30–60 s each.</span>
+        <span style="margin-left:auto"></span>
+        <button class="btn small" onclick="resplitDialog()">Edit whole story…</button>
+        <button class="btn small" onclick="delProject()">Delete</button>
+      </div>
+    </div>
+    ${musicHtml(p)}
+    ${castHtml(p)}
+    <h3 style="margin:26px 0 12px">Pages</h3>
+    <div class="grid ${p.orientation}">${p.slides.map(pageHtml).join('')}</div>`;
+  fillVoices('p-voice', p.lang, p.voice);
+}
+function statusHtml(j){
+  if (!j) return '';
+  if (j.state==='error') return `<div class="status err">⚠️ ${esc(j.message)}</div>`;
+  if (j.state==='done') return j.stage === 'audit' ? `<div class="status">🔎 ${esc(j.message)}</div>` : '';
+  if (j.state==='stopped') return `<div class="status">⏸ ${esc(j.message)}</div>`;
+  const pct = j.total ? Math.round(100*j.done/j.total) : 0;
+  return `<div class="status"><span class="spin"></span>${esc(j.message||'Working…')}<span class="bar"><i style="width:${pct}%"></i></span>
+    <button class="btn small" style="margin-left:auto" ${j.stopping?'disabled':''} onclick="stopJob()" title="Pause after the current page — finished pages are kept">⏸ ${j.stopping?'Pausing…':'Pause'}</button></div>`;
+}
+function pageHtml(s, i){
+  const label = s.kind==='cover' ? 'Cover' : 'Page '+i;
+  return `<div class="card page">
+    <div class="pic">${s.image?`<img src="${file(s.image)}" loading="lazy">`:'<span>No picture yet</span>'}
+      <span class="num">${label}</span>${s.image_stale?'<span class="stale">needs repaint</span>':''}
+      ${s.image && s.refs && s.refs.length ? `<span class="refs">🧩 ${s.refs.length} sheet${s.refs.length>1?'s':''}</span>` : ''}
+      ${s.cast && s.cast.length > 4 ? `<span class="crowd" title="More than 4 characters: details may mix between them. Add an [Imagen: …] line with fewer characters.">⚠ ${s.cast.length} characters</span>` : ''}</div>
+    <div class="body">
+      ${s.kind==='cover' ? `<div class="hint">Narrated title:</div>` : ''}
+      <textarea rows="${s.kind==='cover'?1:4}" onchange="editSlide(${i},'text',this.value)">${esc(s.text)}</textarea>
+      <details><summary>Picture prompt</summary><textarea rows="6" style="margin-top:6px" onchange="editSlide(${i},'prompt',this.value)">${esc(s.prompt)}</textarea></details>
+      ${s.painted_prompt ? `<details><summary>What the picture model got</summary><div class="hint" style="white-space:pre-wrap;margin-top:6px;font-size:12px">${esc(s.painted_prompt)}</div></details>` : ''}
+      <div class="acts">
+        <button class="btn small" ${busy()?'disabled':''} onclick="act('image',${i})">🎨 ${s.image?'New picture':'Paint'}</button>
+        <button class="btn small" ${busy()?'disabled':''} onclick="act('audio',${i})">🔊 ${s.audio?'Re-narrate':'Narrate'}</button>
+        ${s.audio?`<button class="btn small" onclick="new Audio('${file(s.audio)}').play()">▶</button>`:''}
+        ${s.audio_stale&&s.audio?'<span class="pill" style="color:var(--warn)">text changed</span>':''}
+        ${s.audio && s.audit && !s.audio_stale ? (s.audit.ok === false
+            ? `<span class="pill" style="color:var(--warn);cursor:help" title="Whisper heard: ${esc(s.audit.heard)}">⚠ differs</span>`
+            : s.audit.ok ? `<span class="pill" style="cursor:help" title="Whisper heard: ${esc(s.audit.heard)}">✅ checked</span>` : '') : ''}
+        ${moodSelect(s, i)}
+        <span class="dur">${s.duration?s.duration.toFixed(1)+' s':''}</span>
+      </div>
+    </div></div>`;
+}
+const slug = n => n.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase().slice(0,40) || 'cuento';
+const parseChars = t => (t||'').split('\n').filter(l => l.includes(':')).map(l => {
+  const k = l.indexOf(':'); return {name: l.slice(0,k).replace(/^[\s\-•*]+|[\s\-•*]+$/g,''), desc: l.slice(k+1).trim()} }).filter(c => c.name && c.desc);
+const norm = s => (s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const mentions = (text, name) => new RegExp('\\b' + norm(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b').test(norm(text));
+function storyCast(p){   // same rule as cast.story_cast on the server
+  const extra = parseChars(p.characters).map(c => ({name:c.name, description:c.desc, extra:true}));
+  const ek = new Set(extra.map(c => slug(c.name)));
+  const text = p.title + '\n' + p.story;
+  return [...CAST.people.filter(c => mentions(text, c.name) && !ek.has(slug(c.name))), ...extra];
+}
+function sheetTile(c, k, withDesc){
+  const key = slug(c.name), v = CAST.sheets[key];
+  return `<div class="sheet ${v?'has':''}" tabindex="0" data-name="${esc(c.name)}">
+    <div class="im">${v ? `<img src="/cast/${key}.png?v=${v}">` : 'No sheet yet'}</div>
+    <div class="nm">${esc(c.name)}</div>${withDesc ? `<div class="ds">${esc(c.description)}${c.extra?' <i>(this story only)</i>':''}</div>` : ''}
+    <div class="acts"><label class="btn small" style="margin:0">${v?'Replace':'⬆ Upload'}
+      <input type="file" accept="image/*" onchange="uploadSheet('${esc(c.name).replace(/'/g,"\\'")}', this)"></label>
+      <button class="btn small" title="Paste a copied image" onclick="pasteSheet('${esc(c.name).replace(/'/g,"\\'")}')">📋 Paste</button>
+      ${v ? `<button class="btn small" onclick="removeSheet('${esc(c.name).replace(/'/g,"\\'")}')">Remove</button>` : ''}</div></div>`;
+}
+function castHtml(p){
+  const chars = storyCast(p);
+  if (!chars.length) return `<div class="card" style="margin-top:18px"><h3>Characters</h3>
+    <div class="hint">No saved character is named in this story. <a href="#" onclick="showCast();return false">Add characters</a> so they look the same in every story.</div></div>`;
+  const tiles = chars.map((c, k) => sheetTile(c, k, true)).join('');
+  return `<div class="card" style="margin-top:18px">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <h3>Characters in this story</h3><button class="btn small" onclick="showCast()">Edit characters</button>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:0 0 0 auto"><input type="checkbox" id="p-sheets" ${p.use_sheets!==false?'checked':''} onchange="saveSettings()"> Use sheets when painting</label></div>
+    <div class="hint">One picture per character — make it anywhere (Nano Banana, ChatGPT, a drawing). Best: full body, facing forward, plain white background, in this book's style.
+      Pages with a character who has a sheet are painted with <b>FLUX.2 klein</b> using it as a reference, so they look the same on every page. Characters and sheets are shared by all your stories.
+      ${CAST.klein ? '' : '<br><b style="color:var(--err)">The FLUX.2 klein model isn\'t installed, so sheets are ignored for now.</b>'}</div>
+    <div class="cast">${tiles}</div></div>`;
+}
+async function afterCastChange(){
+  if (CUR) { CUR = await api('/api/projects/'+CUR.id); render(); } else renderCast();
+}
+async function uploadSheet(name, inp){ if (inp.files[0]) sendSheet(name, inp.files[0]); }
+async function pasteSheet(name){
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => t.startsWith('image/'));
+      if (type) return sendSheet(name, new File([await item.getType(type)], 'pasted.' + type.split('/')[1], {type}));
+    }
+    alert('There is no image in the clipboard. Copy the picture first (right-click → Copy Image).');
+  } catch(e) {   // browser blocked direct clipboard access: fall back to ⌘V
+    hoverSheet = name;
+    alert(`Press ⌘V (Ctrl+V) now to paste the picture for ${name}.`);
+  }
+}
+let hoverSheet = null;
+document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('.sheet[data-name]'); if (t && t.dataset.name) hoverSheet = t.dataset.name; });
+document.addEventListener('paste', e => {   // ⌘V over / on a picture box
+  const el = document.activeElement;
+  if (el && ['TEXTAREA','INPUT'].includes(el.tagName) && el.type !== 'file') return;   // normal text paste
+  const img = [...(e.clipboardData?.items || [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+  if (!img) return;
+  const name = (el && el.dataset && el.dataset.name) || hoverSheet;
+  if (!name) return;
+  e.preventDefault(); sendSheet(name, img.getAsFile());
+});
+document.addEventListener('dragover', e => { const t = e.target.closest && e.target.closest('.sheet[data-name]');
+  if (t && t.dataset.name) { e.preventDefault(); t.classList.add('drop'); } });
+document.addEventListener('dragleave', e => { const t = e.target.closest && e.target.closest('.sheet'); t && t.classList.remove('drop'); });
+document.addEventListener('drop', e => { const t = e.target.closest && e.target.closest('.sheet[data-name]');
+  if (!t || !t.dataset.name) return; e.preventDefault(); t.classList.remove('drop');
+  const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) sendSheet(t.dataset.name, f); });
+async function sendSheet(name, blob){
+  if (!CUR) collectPeople();
+  const fd = new FormData(); fd.append('file', blob);
+  try { const c = await api(`/api/cast/${encodeURIComponent(name)}`, {method:'POST', body: fd});
+        CAST = {...c, people: CUR ? c.people : CAST.people}; await afterCastChange(); } catch(e){ alert(e.message) }
+}
+async function removeSheet(name){
+  if (!confirm(`Remove ${name}'s character sheet? It's shared by all stories.`)) return;
+  if (!CUR) collectPeople();
+  const c = await api(`/api/cast/${encodeURIComponent(name)}`, {method:'DELETE'});
+  CAST = {...c, people: CUR ? c.people : CAST.people}; await afterCastChange();
+}
+
+// ------------------------------------------------ music (story card + library page)
+const moodLabel = k => MLIB.moods[k] ? `${MLIB.moods[k][0]} ${MLIB.moods[k][1]}` : k;
+const trackOpts = (sel, none) => (none ? `<option value="">${none}</option>` : '') +
+  MLIB.tracks.map(t => `<option value="${t.id}" ${t.id===sel?'selected':''}>${esc(t.name)} — ${t.tags.map(moodLabel).join(', ') || 'sin tags'}</option>`).join('');
+const pageName = i => i === 0 ? 'Cover' : 'Page ' + i;
+function musicHtml(p){
+  const mode = p.music_mode || 'off', vol = p.music_volume ?? 0.6;
+  let body = '';
+  if (mode === 'auto') {
+    body = !MLIB.tracks.length && !p.music_composer ? `<p class="hint">Your music library is empty — <a href="#" onclick="showMusic();return false">add or compose tracks</a> and tag them (aventura, misterio, dormir…).</p>`
+      : (p.music_sections || []).map(sec => {
+          const t = MLIB.tracks.find(x => x.id === sec.track);
+          return `<div class="msec"><b>${pageName(sec.start)}${sec.end > sec.start ? ' – ' + sec.end : ''}</b>
+            <span class="pill">${moodLabel(sec.mood)}${sec.how === 'story' ? ' · from story' : ''}</span>
+            ${(p.music_missing || []).includes(sec.mood) && !sec.pinned && p.compose_missing !== false ? '<span class="pill" style="color:var(--grape)">🎼 will be composed</span>' : ''}
+            <select onchange="pinTrack(${sec.start}, this.value)">${trackOpts(sec.pinned ? sec.track : '', `Best match${t && !sec.pinned ? ': ' + esc(t.name) : ''}`)}</select>
+            ${t ? `<button class="btn small play" data-label="▶" onclick="playTrack('${t.file}', this)">▶</button>` : '<span class="hint">no track</span>'}</div>`; }).join('')
+        + (p.music_composer ? `<label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:10px 0 0">
+            <input type="checkbox" ${p.compose_missing !== false ? 'checked' : ''} onchange="setMusic({compose_missing:this.checked})">
+            Compose music for moods the library doesn't have <span class="hint">(ACE-Step on this Mac, ~2–4 min per mood, saved to the library)</span></label>` : '')
+        + `<p class="hint" style="margin-bottom:0">Change a page's mood with the 🎵 menu on its card, or write <b>[Música: misterio]</b> lines in the story.</p>`;
+  } else if (mode === 'one') {
+    body = `<select style="max-width:520px" onchange="setMusic({music_track:this.value})">${trackOpts(p.music_track, 'Pick a track…')}</select>`;
+  } else if (mode === 'file') {
+    body = p.music ? `<div style="display:flex;gap:8px;align-items:center"><span class="pill">🎵 ${esc(p.music)}</span><button class="btn small" onclick="removeMusic()">Remove</button></div>`
+                   : `<input type="file" accept="audio/*" onchange="uploadMusic(this)">`;
+  }
+  return `<div class="card" style="margin-top:18px">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <h3>🎵 Music</h3>
+      <select style="width:auto" onchange="setMusic({music_mode:this.value})">
+        <option value="auto" ${mode==='auto'?'selected':''}>Automatic — changes with the mood</option>
+        <option value="one" ${mode==='one'?'selected':''}>One track for the whole story</option>
+        <option value="file" ${mode==='file'?'selected':''}>My own file (this story only)</option>
+        <option value="off" ${mode==='off'?'selected':''}>No music</option></select>
+      ${mode !== 'off' ? `<label style="display:flex;gap:8px;align-items:center;margin:0">Volume
+        <input type="range" min="0" max="1" step="0.05" value="${vol}" onchange="setMusic({music_volume:+this.value})"> <span class="hint">${Math.round(vol*100)}%</span></label>` : ''}
+      <button class="btn small" style="margin-left:auto" onclick="showMusic()">Music library</button></div>
+    ${mode !== 'off' ? '<div class="hint">The music dips while the voice is reading and swells between pages.</div>' : ''}
+    <div style="margin-top:8px">${body}</div></div>`;
+}
+function moodSelect(s, i){
+  if ((CUR.music_mode || 'off') !== 'auto' || (!MLIB.tracks.length && !CUR.music_composer)) return '';
+  const sec = (CUR.music_sections || []).find(x => x.start <= i && i <= x.end);
+  return `<select class="mood" title="Music mood from this page on" onchange="editSlide(${i},'mood_manual',this.value)">
+    <option value="">🎵 ${sec ? moodLabel(sec.mood) : 'auto'}</option>
+    ${Object.keys(MLIB.moods).map(k => `<option value="${k}" ${s.mood_manual===k?'selected':''}>${moodLabel(k)}</option>`).join('')}</select>`;
+}
+async function setMusic(upd){
+  CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify(upd)}), job: CUR.job};
+  CUR = await api('/api/projects/'+CUR.id); render();
+}
+async function pinTrack(start, tid){
+  const pins = {...(CUR.music_pins || {})};
+  if (tid) pins[start] = tid; else delete pins[start];
+  await setMusic({music_pins: pins});
+}
+function playTrack(file, btn){
+  if (SAMPLE) { SAMPLE.audio.pause(); SAMPLE.btn.textContent = SAMPLE.btn.dataset.label || '▶'; SAMPLE.btn.classList.remove('on');
+    if (SAMPLE.btn === btn) { SAMPLE = null; return; } }
+  const a = new Audio('/music/' + file); SAMPLE = {audio: a, btn}; btn.textContent = '■'; btn.classList.add('on');
+  a.onended = () => { btn.textContent = btn.dataset.label || '▶'; btn.classList.remove('on'); SAMPLE = null };
+  a.play().catch(() => {});
+}
+
+let MPOLL = null;
+async function showMusic(){
+  CUR = null; clearInterval(POLL); location.hash = 'music';
+  MLIB = await api('/api/music'); renderMusic(); loadLib();
+}
+const chips = (sel, attr) => Object.keys(MLIB.moods).map(k =>
+  `<span class="chip ${sel.includes(k)?'on':''}" data-${attr}="${k}" onclick="this.classList.toggle('on')">${moodLabel(k)}</span>`).join('');
+const picked = attr => [...document.querySelectorAll(`.chip.on[data-${attr}]`)].map(c => c.dataset[attr]);
+function renderMusic(){
+  const j = MLIB.job, busyGen = j && (j.state === 'queued' || j.state === 'running');
+  clearInterval(MPOLL);
+  if (busyGen) MPOLL = setInterval(async () => { MLIB = await api('/api/music'); if (!(MLIB.job && ['queued','running'].includes(MLIB.job.state))) renderMusic();
+    else { const el = $('#gen-status'); if (el) el.textContent = MLIB.job.message; } }, 3000);
+  const cards = MLIB.tracks.slice().reverse().map(t => `<div class="card track">
+      <div style="display:flex;gap:8px;align-items:center"><input class="nm" value="${esc(t.name)}" onchange="saveTrack('${t.id}', {name:this.value})">
+        <span class="pill" style="margin-left:auto">${t.source==='generated'?'🎼 composed':'⬆ uploaded'} · ${Math.round(t.duration)} s</span></div>
+      <audio controls preload="none" src="/music/${t.file}"></audio>
+      <div>${Object.keys(MLIB.moods).map(k => `<span class="chip ${t.tags.includes(k)?'on':''}" onclick="toggleTag('${t.id}','${k}')">${moodLabel(k)}</span>`).join('')}
+        ${t.tags.filter(x => !MLIB.moods[x]).map(x => `<span class="chip on" onclick="toggleTag('${t.id}','${x}')">#${esc(x)}</span>`).join('')}</div>
+      <div style="display:flex;gap:8px"><input type="text" placeholder="+ another tag" style="flex:1;font-size:13px" onchange="addTag('${t.id}', this.value)">
+        <button class="btn small" onclick="delTrack('${t.id}', '${esc(t.name).replace(/'/g,"\\'")}')">🗑</button></div></div>`).join('');
+  $('#main').innerHTML = `<h2 class="rainbow" style="font-size:40px">${rainbow('Music')}</h2>
+    <div class="row" style="margin-top:14px;align-items:start">
+      <div class="card"><h3>⬆ Add a track</h3>
+        <label>Name</label><input type="text" id="u-name" placeholder="Aventura en el bosque">
+        <label>File <span class="hint">(MP3, M4A, WAV…)</span></label><input type="file" id="u-file" accept="audio/*">
+        <label>Moods <span class="hint">— the app picks tracks by these tags</span></label><div>${chips([], 'u')}</div>
+        <div class="toolbar"><button class="btn primary" id="u-add" onclick="uploadTrack()">Add to library</button></div></div>
+      <div class="card"><h3>🎼 Compose a track</h3>
+        ${MLIB.generator ? `<div class="hint">Made on this Mac with ACE-Step — free, takes a few minutes. Instrumental, sized for a story section.</div>
+        <label>Name</label><input type="text" id="g-name" placeholder="Misterio en la juguetería">
+        <label>Mood</label><div>${chips([], 'g')}</div>
+        <label>Extra description <span class="hint">(optional, English works best)</span></label><input type="text" id="g-desc" placeholder="music box, ticking clocks, curious">
+        <label>Length</label><select id="g-dur" style="width:auto"><option value="60">1 min</option><option value="120" selected>2 min</option><option value="180">3 min</option></select>
+        <div class="toolbar"><button class="btn primary" ${busyGen?'disabled':''} onclick="composeTrack()">🎼 Compose</button>
+          <span class="hint" id="gen-status">${j ? esc(j.message || '') : ''}</span></div>`
+        : '<div class="hint">The local music generator (ACE-Step) isn\'t installed — see the README.</div>'}</div>
+    </div>
+    <h3 style="margin:22px 0 4px">Library <span class="hint">(${MLIB.tracks.length} tracks — click a mood to tag or untag)</span></h3>
+    <div class="tracks">${cards || '<div class="empty">No music yet — add or compose a track.</div>'}</div>`;
+}
+async function uploadTrack(){
+  const f = $('#u-file').files[0]; if (!f) { alert('Pick a music file.'); return; }
+  const tags = picked('u'); if (!tags.length && !confirm('No moods picked — the automatic mode won\'t know where to use it. Add anyway?')) return;
+  const fd = new FormData(); fd.append('file', f); $('#u-add').disabled = true;
+  try { MLIB = await api(`/api/music?name=${encodeURIComponent($('#u-name').value || f.name.replace(/\.[^.]+$/,''))}&tags=${encodeURIComponent(tags.join(','))}`, {method:'POST', body: fd}); renderMusic(); }
+  catch(e){ alert(e.message); $('#u-add').disabled = false; }
+}
+async function composeTrack(){
+  try { await api('/api/music/generate', {method:'POST', body: JSON.stringify({name: $('#g-name').value, tags: picked('g'),
+          prompt: $('#g-desc').value, duration: +$('#g-dur').value})}); MLIB = await api('/api/music'); renderMusic(); }
+  catch(e){ alert(e.message) }
+}
+async function saveTrack(id, upd){ MLIB = await api('/api/music/'+id, {method:'PUT', body: JSON.stringify(upd)}); renderMusic(); }
+async function toggleTag(id, k){
+  const t = MLIB.tracks.find(x => x.id === id); const tags = t.tags.includes(k) ? t.tags.filter(x => x !== k) : [...t.tags, k];
+  await saveTrack(id, {tags});
+}
+async function addTag(id, v){ if (!v.trim()) return; const t = MLIB.tracks.find(x => x.id === id); await saveTrack(id, {tags: [...t.tags, ...v.split(',')]}); }
+async function delTrack(id, name){ if (!confirm(`Delete “${name}” from the music library?`)) return; MLIB = await api('/api/music/'+id, {method:'DELETE'}); renderMusic(); }
+
+// ------------------------------------------------ recorded voices page
+async function showVoices(){
+  CUR = null; clearInterval(POLL); location.hash = 'voices';
+  const v = await api('/api/voices'); renderVoices(v); loadLib();
+}
+function renderVoices(v){
+  const cards = v.voices.map(x => `<div class="card vcard"><div class="nm">🎙️ ${esc(x.name)}</div>
+      <div class="toolbar" style="margin:0">
+        <button class="btn small play" data-label="▶ Natural" onclick="playVoice('cb:${x.id}:n', 0.92, this)">▶ Natural</button>
+        <button class="btn small play" data-label="▶ Expressive" onclick="playVoice('cb:${x.id}:e', 0.92, this)">▶ Expressive</button>
+        <button class="btn small" style="margin-left:auto" onclick="delVoice('${x.id}', '${esc(x.name).replace(/'/g,"\\'")}')">🗑</button></div></div>`).join('');
+  $('#main').innerHTML = `<h2 class="rainbow" style="font-size:40px">${rainbow('Voices')}</h2>
+    <div class="card" style="margin-top:14px">
+      ${v.available ? '' : '<p style="color:var(--err);font-weight:700;margin-top:0">The recorded-voice engine (Chatterbox) isn\'t installed — see the README.</p>'}
+      <div class="hint">Record someone reading for 10–20 seconds and the stories can be narrated in that voice. Each voice comes in two styles —
+        <b>Natural</b> and <b>Expressive</b> — and shows up in every story's voice menu with a 🎙️.
+        Recorded voices sound richer but narrate slower than the built-in ones (about 1–1.5 min per 30 s of story).</div>
+      <h3 style="margin:16px 0 8px">Add a voice</h3>
+      <div class="row">
+        <div><label>Name</label><input type="text" id="v-name" placeholder="Papá, Abuelo, Mamá…"></div>
+        <div><label>Recording <span class="hint">(WAV, MP3, M4A — 10 to 20 s)</span></label>
+          <input type="file" id="v-file" accept="audio/*"></div>
+      </div>
+      <div class="toolbar"><button class="btn primary" id="v-add" onclick="addVoice()">⬆ Add voice</button>
+        <span class="hint" id="v-msg">Quiet room, phone about 20 cm away, read like you would at bedtime.</span></div>
+      <details><summary class="hint" style="cursor:pointer">📖 Something to read</summary>
+        <div class="readme" style="margin-top:8px">Había una vez, en un jardín lleno de flores, una niña muy curiosa que encontró una puerta pequeñita debajo de un árbol.
+          —¿Quién vive aquí? —preguntó en voz bajita. Y de pronto, ¡la puerta comenzó a brillar! Respiró hondo, sonrió, y decidió entrar.</div></details>
+    </div>
+    <div class="vlist">${cards || '<div class="empty">No recorded voices yet.</div>'}</div>`;
+}
+async function addVoice(){
+  const name = $('#v-name').value.trim(), f = $('#v-file').files[0];
+  if (!name || !f) { alert('Give the voice a name and pick a recording.'); return; }
+  const fd = new FormData(); fd.append('file', f);
+  $('#v-add').disabled = true; $('#v-msg').textContent = 'Preparing the recording…';
+  try {
+    const r = await api(`/api/voices?name=${encodeURIComponent(name)}`, {method:'POST', body: fd});
+    OPT = await api('/api/options'); renderVoices(r);
+    $('#v-msg').textContent = `✅ Added “${r.added.name}” (${r.added.seconds} s). Press ▶ to hear it — the first sample takes ~20 s.`;
+  } catch(e){ alert(e.message); $('#v-add').disabled = false; $('#v-msg').textContent = ''; }
+}
+async function delVoice(id, name){
+  if (!confirm(`Delete the voice “${name}”? Stories using it will need another voice.`)) return;
+  renderVoices(await api('/api/voices/'+id, {method:'DELETE'})); OPT = await api('/api/options');
+}
+
+// ------------------------------------------------ global characters page
+let CAST_DIRTY = false;
+async function showCast(){
+  CUR = null; clearInterval(POLL); location.hash = 'characters';
+  CAST = await api('/api/cast'); CAST_DIRTY = false; renderCast(); loadLib();
+}
+function renderCast(){
+  const cards = CAST.people.map((c, k) => {
+    const key = slug(c.name), v = c.name && CAST.sheets[key];
+    const nm = esc(c.name).replace(/'/g,"\\'");
+    return `<div class="card person">
+      <div class="sheet ${v?'has':''}" style="padding:8px" tabindex="0" data-name="${esc(c.name)}"><div class="im">${v ? `<img src="/cast/${key}.png?v=${v}">` : 'No sheet yet'}</div>
+        <div class="acts">${c.name ? `<label class="btn small" style="margin:0">${v?'Replace sheet':'⬆ Upload sheet'}
+          <input type="file" accept="image/*" onchange="uploadSheet('${nm}', this)"></label>
+          <button class="btn small" title="Paste a copied image" onclick="pasteSheet('${nm}')">📋 Paste</button>
+          ${v ? `<button class="btn small" onclick="removeSheet('${nm}')">Remove</button>` : ''}` : '<span class="hint">Name it and save first</span>'}</div></div>
+      <input type="text" class="nmin" data-k="${k}" data-f="name" value="${esc(c.name)}" placeholder="Name" oninput="CAST_DIRTY=true">
+      <textarea rows="4" data-k="${k}" data-f="description" placeholder="How they look: age, hair, eyes, clothes, colors…" oninput="CAST_DIRTY=true">${esc(c.description)}</textarea>
+      <button class="btn small" style="align-self:flex-start" onclick="delPerson(${k})">🗑 Delete character</button></div>`;
+  }).join('');
+  $('#main').innerHTML = `<h2 class="rainbow" style="font-size:40px">${rainbow('Characters')}</h2>
+    <div class="card" style="margin-top:14px">
+      <div class="hint">Characters you save here are used by <b>every story</b> that mentions them by name (“Aitana”, “Chiwini”…):
+        their description goes into each picture prompt, and their sheet is the reference picture, so they look the same from story to story.
+        Upload, <b>📋 Paste</b> a copied image, or drag one onto a picture box. Sheets: one character, full body, facing forward, plain white background, in your book's style — make them in Nano Banana, ChatGPT or draw them.
+        ${CAST.klein ? '' : '<br><b style="color:var(--err)">The FLUX.2 klein model isn\'t installed, so sheets are ignored for now.</b>'}</div>
+      <div class="toolbar" style="margin-bottom:0">
+        <button class="btn primary" onclick="savePeople()">💾 Save characters</button>
+        <button class="btn" onclick="addPerson()">+ Add character</button>
+        <span class="hint" id="cast-msg">Changing a description marks the pages it appears in for repainting.</span></div>
+    </div>
+    <div class="people">${cards || '<div class="empty">No characters yet — add one!</div>'}</div>`;
+}
+function collectPeople(){
+  document.querySelectorAll('.person [data-k]').forEach(el => { CAST.people[+el.dataset.k][el.dataset.f] = el.value });
+}
+function addPerson(){ collectPeople(); CAST.people.push({name:'', description:''}); CAST_DIRTY = true; renderCast();
+  const all = document.querySelectorAll('.person .nmin'); all[all.length-1].focus(); }
+function delPerson(k){
+  collectPeople(); const c = CAST.people[k];
+  if (c.name && !confirm(`Delete ${c.name} from your characters? Stories that mention them won't get their description any more.`)) return;
+  CAST.people.splice(k, 1); CAST_DIRTY = true; renderCast();
+}
+async function savePeople(){
+  collectPeople();
+  const bad = CAST.people.find(c => (c.name.trim()==='') !== (c.description.trim()===''));
+  if (bad) { alert('Each character needs both a name and a description.'); return; }
+  try {
+    const r = await api('/api/cast/people', {method:'PUT', body: JSON.stringify({people: CAST.people})});
+    CAST = r; CAST_DIRTY = false; renderCast();
+    $('#cast-msg').textContent = '✅ Saved.' + (r.repaint ? ` ${r.repaint} page${r.repaint>1?'s':''} marked for repainting — open the story and press Generate.` : '');
+  } catch(e){ alert(e.message) }
+}
+async function saveSettings(){
+  CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({
+    voice: $('#p-voice').value, speed: parseFloat($('#p-speed').value),
+    end_text: $('#p-end').value, captions: $('#p-caps').checked, read_along: $('#p-read').checked,
+    ...($('#p-sheets') ? {use_sheets: $('#p-sheets').checked} : {}) })}), job: CUR.job};
+  render();
+}
+async function editSlide(i, key, val){
+  const slides = CUR.slides.map(() => ({})); slides[i][key] = val;
+  CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({slides})}), job: CUR.job};
+  render();
+}
+async function act(kind, i){
+  const url = i===undefined ? `/api/projects/${CUR.id}/${kind}` : `/api/projects/${CUR.id}/slides/${i}/${kind}`;
+  try { await api(url, {method:'POST', body: JSON.stringify({})}); await refresh(); } catch(e){ alert(e.message) }
+}
+async function stopJob(){
+  try { await api(`/api/projects/${CUR.id}/stop`, {method:'POST', body: JSON.stringify({})}); await refresh(); } catch(e){ alert(e.message) }
+}
+async function uploadMusic(inp){
+  const fd = new FormData(); fd.append('file', inp.files[0]);
+  try { CUR = {...await api(`/api/projects/${CUR.id}/music`, {method:'POST', body: fd}), job: CUR.job}; render(); } catch(e){ alert(e.message) }
+}
+async function removeMusic(){ CUR = {...await api(`/api/projects/${CUR.id}/music`, {method:'DELETE'}), job: CUR.job}; render(); }
+async function delProject(){
+  if (!confirm(`Delete “${CUR.title}” and all its pictures, audio and video? This can't be undone.`)) return;
+  await api('/api/projects/'+CUR.id, {method:'DELETE'}); showNew();
+}
+function resplitDialog(){
+  const p = CUR;
+  $('#main').innerHTML = `<h2>Edit whole story</h2><div class="card" style="margin-top:16px">
+    <p class="hint" style="margin-top:0">This re-splits the story into pages and rebuilds every prompt. <b>All pictures and narration for this story are cleared.</b></p>
+    <label>Title</label><input type="text" id="r-title" value="${esc(p.title)}">
+    <label>Story</label><textarea id="r-story" rows="14">${esc(p.story)}</textarea>
+    <div class="row"><div><label>Picture style</label><select id="r-style">${OPT.styles.map(s=>`<option ${s===p.style?'selected':''}>${s}</option>`).join('')}</select></div>
+      <div><label>Shape</label><select id="r-orient"><option value="landscape" ${p.orientation==='landscape'?'selected':''}>Horizontal 16:9</option><option value="portrait" ${p.orientation==='portrait'?'selected':''}>Vertical 9:16</option></select></div></div>
+    <label>Extra characters just for this story <span class="hint">— saved characters (🧒 Characters) join automatically when named in the story</span></label><textarea id="r-chars" rows="3">${esc(p.characters)}</textarea>
+    <div class="toolbar"><button class="btn primary" onclick="doResplit()">Re-split pages</button><button class="btn" onclick="render()">Cancel</button></div></div>`;
+}
+async function doResplit(){
+  CUR = {...await api(`/api/projects/${CUR.id}/resplit`, {method:'POST', body: JSON.stringify({
+    title: $('#r-title').value, story: $('#r-story').value, style: $('#r-style').value,
+    orientation: $('#r-orient').value, characters: $('#r-chars').value})}), job: null};
+  render(); loadLib();
+}
+async function refresh(){
+  if (!CUR) return;
+  const wasBusy = busy();
+  const focused = document.activeElement && ['TEXTAREA','INPUT','SELECT'].includes(document.activeElement.tagName);
+  const next = await api('/api/projects/'+CUR.id);
+  const changed = JSON.stringify(next) !== JSON.stringify(CUR);
+  CUR = next;
+  if (changed && !focused) { const y = scrollY; render(); scrollTo(0, y); }
+  if (wasBusy && !busy()) loadLib();
+}
+addEventListener('hashchange', () => { const id = location.hash.slice(1);
+  if (id === 'characters') { if (CUR) showCast(); } else if (id === 'voices') { if (CUR) showVoices(); } else if (id === 'music') { if (CUR) showMusic(); } else if (id && (!CUR || CUR.id !== id)) openProject(id); });
+addEventListener('beforeunload', e => { if (CAST_DIRTY && !CUR) { e.preventDefault(); e.returnValue = '' } });
+function startPoll(){ clearInterval(POLL); POLL = setInterval(() => { if (busy()) refresh() }, 1500); }
+const rainbow = t => [...t].map(c => c===' ' ? ' ' : `<span>${esc(c)}</span>`).join('');
+$('#logo').innerHTML = rainbow('Storybook');
+boot();
+</script>
+</body>
+</html>

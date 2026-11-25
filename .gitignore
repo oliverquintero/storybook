@@ -1,0 +1,16 @@
+.venv/
+projects/
+scratch/
+__pycache__/
+models/
+sample-*.mp4
+cast/
+samples/
+.venv-voice/
+voices/
+vendor/
+music/
+.venv-music/
+backup_4b/
+.cache/
+.DS_Store
