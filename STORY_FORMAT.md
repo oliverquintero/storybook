@@ -22,9 +22,11 @@ Rohan y Sarita llegaron corriendo. —¡Es una misión! —gritó Sarita.
 | Use the characters' **exact names** (as saved in 🧒 Characters). | Names are how the app knows whose sheet to use. "Los cuatro amigos" / "todos" means the whole cast — avoid it in picture lines. |
 | Every `[Imagen: …]` is a **moment of action** (running, pointing, holding hands, looking at each other) — not characters standing "in front of" something. | Character sheets face the camera; without an action the kids come out lined up like in their sheets. |
 | In `[Imagen: …]`, say **who, doing what, where, and the light / time of day**. Don't describe their looks or clothes. | Their sheet already shows how they look; a different description pulls the drawing away from it. |
+| **Story animals** that aren't saved characters (Milo the raccoon, a flying fox, the pandas): always name the **species**, with the same words on every page — "un pequeño mapache", "una criatura voladora con cuerpo de zorro". Never just "una criatura". They count toward the 4. | The app paints one reference picture per story animal and reuses it, so it looks the same on every page. A vague "criatura" has no species to paint and gets mixed with a kid. |
+| With kids and a story animal together, **name the kids first** and keep the animal **a little apart**: they wave at it, point at it, follow it, it runs toward them. Avoid carrying, catching or hugging it. | Touching makes the model blend them (a raccoon in Aitana's blouse, a girl with fox wings). Castillo page 8 only came out clean after this rewording. |
+| Extra unnamed people ("un panadero", "sus padres") are fine, but keep them to adults or animals. | Unnamed kids get painted with a named kid's look, and you get two Aitanas. |
 | No dialogue or written words in the picture line. | The picture model would try to paint letters. |
 | The drawing style is chosen in the app (Picture style), not in the story. | Same story can be painted in any style. |
-
 | Optional `[Música: misterio]` line where the mood changes. | Sets the background music from that page on (moods: aventura, acción, misterio, tensión, alegre, mágica, tierna, triunfo, calma, para dormir). Without these lines the app guesses the mood of each part from its words. |
 
 `[Image: …]` / `[Cover: …]` / `[Music: …]` work too (English stories). Brackets are optional — "Imagen: …" at the end of a paragraph works.
@@ -60,6 +62,8 @@ Formato (importante):
 - Justo debajo de cada página, en su propia línea: [Imagen: …] diciendo qué muestra la ilustración: quién aparece (con su nombre exacto), qué está haciendo en ese momento, dónde, y la luz u hora del día.
 - Cada imagen es un momento de acción, como un fotograma de película: los personajes se mueven e interactúan (corren, señalan, se toman de la mano, se miran, se agachan, abrazan, sostienen algo). Evita escenas de personajes solo parados "frente a" algo.
 - Reglas de las imágenes: máximo 4 personajes con nombre por imagen (mejor menos); usa siempre sus nombres exactos; no describas su aspecto ni su ropa (ya tenemos sus dibujos); nada de diálogos ni letras escritas en la imagen.
+- Animales del cuento que no están en la lista de personajes (un mapache, un zorro con alas, un panda): nómbralos siempre por su especie y con las mismas palabras en cada imagen ("un pequeño mapache"), nunca solo "una criatura" o "un ser". Cuentan dentro del máximo de 4.
+- Cuando aparezcan niños y un animal del cuento, nombra primero a los niños y deja al animal un poco aparte (lo saludan, lo señalan, lo siguen, corre hacia ellos). Evita que lo carguen, lo atrapen o lo abracen: el dibujo los mezcla.
 - Cuando cambie el ambiente del cuento (y al principio), escribe en su propia línea [Música: X], donde X es uno de: aventura, acción, misterio, tensión, alegre, mágica, tierna, triunfo, calma, para dormir. Úsalo pocas veces: cada ambiente debe durar varias páginas.
 - Devuelve solo el cuento en este formato, sin título ni comentarios.
 
