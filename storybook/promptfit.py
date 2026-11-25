@@ -125,12 +125,16 @@ _CREATURES = {"mapache": "el mapache", "conejo": "el conejo", "coneja": "la cone
               "dragon": "el dragón", "mariposa": "la mariposa", "abeja": "la abeja", "ardilla": "la ardilla",
               "raton": "el ratón", "panda": "el panda", "oso": "el oso", "elefante": "el elefante", "leon": "el león",
               "mono": "el mono", "pinguino": "el pingüino", "jirafa": "la jirafa", "pez": "el pez", "pato": "el pato", "gato": "el gato", "pajaro": "el pájaro", "tortuga": "la tortuga",
+              "triceratops": "el triceratops", "braquiosaurio": "el braquiosaurio", "velociraptor": "el velociraptor", "tiranosaurio": "el tiranosaurio",
+              "brachiosaurus": "brachiosaurus", "t-rex": "t-rex", "tyrannosaurus": "tyrannosaurus",
               "ballena": "la ballena", "delfin": "el delfín", "unicornio": "el unicornio", "criatura": "la criatura",
               "raccoon": "raccoon", "rabbit": "rabbit", "owl": "owl", "fox": "fox", "dragon_en": "dragon",
               "butterfly": "butterfly", "bee": "bee", "squirrel": "squirrel", "creature": "creature"}
 
 
 WINGED_KINDS = {"mariposa", "abeja", "buho", "pajaro", "dragon", "pato", "butterfly", "bee", "owl"}
+SCALY_KINDS = {"triceratops", "braquiosaurio", "velociraptor", "tiranosaurio", "dragon", "tortuga", "pez",
+               "brachiosaurus", "t-rex", "tyrannosaurus"}
 WINGED_RE = r"\b(volador\w*|alas|alad\w*|flying|wings?|winged)\b"
 
 
@@ -145,7 +149,7 @@ def _creatures(scene: str, present: list[dict]) -> list[str]:
     out = []
     for word, label in _CREATURES.items():
         w = word.replace("_en", "")
-        if re.search(r"\b" + w + r"s?\b", t) and not any(w in k for k in pet_kinds) and label not in out:
+        if re.search(r"\b" + w + r"(es|s)?\b", t) and not any(w in k for k in pet_kinds) and label not in out:
             out.append(label)
     if "el panda" in out and "el oso" in out and re.search(r"\bosos? panda", t):
         out.remove("el oso")                      # "oso panda" is one animal
@@ -190,7 +194,7 @@ def build(prompt: str, chars: list[dict], lang: str,
     if groups:   # name each reference where it's used: "Aitana (de la imagen 1)"
         for n in sorted((n for names, _ in groups for n in names), key=len, reverse=True):
             tag = f" (de la imagen {slot[C.key(n)]})" if es else f" (from image {slot[C.key(n)]})"
-            pat = (C._name_re(n.split()[-1])[:-len(r"(?!\w)")] + r"s?(?!\w)") if C.is_creature_label(n) else C._name_re(n)
+            pat = (C._name_re(n.split()[-1])[:-len(r"(?!\w)")] + r"(es|s)?(?!\w)") if C.is_creature_label(n) else C._name_re(n)
             for i, line in enumerate(scene):
                 new = re.sub(pat, lambda m: m.group(0) + tag, line, count=1, flags=re.I)
                 if new != line:
@@ -214,14 +218,22 @@ def build(prompt: str, chars: list[dict], lang: str,
             others = _creatures(" ".join(scene), present)
             winged = bool(re.search(WINGED_RE, C.P._norm(" ".join(scene))))
             if others and n:
+                t_scene = C.P._norm(" ".join(scene))
+                scaly = all(C.P._norm(o.split()[-1]) in SCALY_KINDS for o in others)
+                baby = bool(re.search(r"\b(bebe|cria|baby)s?\b", t_scene))
+                mom = bool(re.search(r"\b(mama|madre|mom|mother)\b", t_scene)) or len(others) > 1
                 parts.append((f"{_and_es(others)} de la escena {'son animales' if len(others) > 1 else 'es un animal'} de verdad, "
-                              f"con su pelaje natural visible en todo el cuerpo, como en la naturaleza, "
+                              f"con su {'piel con escamas visible' if scaly else 'pelaje natural visible'} en todo el cuerpo, como en la naturaleza, "
                               f"separado{'s' if len(others) > 1 else ''} de los niños; "
-                              f"{'las colas y las alas son' if winged else 'la cola es'} solo {'de los animales' if len(others) > 1 else 'del animal'}.")
+                              f"{'las colas y las alas son' if winged else 'la cola es'} solo {'de los animales' if len(others) > 1 else 'del animal'}."
+                              + ((f" Es una cría diminuta recién salida del huevo, la mitad de alta que los niños"
+                                  + ("." if mom else f"; es el único {others[0].split()[-1]} de la escena.")) if baby else ""))
                              if es else
                              (f"The {', '.join(others)} in the scene {'are real animals' if len(others) > 1 else 'is a real animal'}, "
-                              f"with natural fur showing on the whole body, as in nature, separate from the children; "
-                              f"{'tails and wings belong' if winged else 'the tail belongs'} only to the animal{'s' if len(others) > 1 else ''}."))
+                              f"with {'scaly skin' if scaly else 'natural fur'} showing on the whole body, as in nature, separate from the children; "
+                              f"{'tails and wings belong' if winged else 'the tail belongs'} only to the animal{'s' if len(others) > 1 else ''}."
+                              + ((" It is a tiny hatchling, half as tall as the children"
+                                  + ("." if mom else f"; it is the only {others[0].split()[-1]} in the scene.")) if baby else "")))
             for c in present:
                 if c["name"] in pets:
                     parts.append(PET_ES.format(name=c["name"], kind=_kind(c["description"], es)) if es

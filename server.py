@@ -134,7 +134,7 @@ def _scene_order(groups: list, scene: str) -> list:
             return 10 ** 6                      # the lineup of the rest stays last
         n = g[0][0]
         pat = C._name_re(n.split()[-1]) if C.is_creature_label(n) else C._name_re(n)
-        m = re.search(pat.replace(r"(?!\w)", r"s?(?!\w)"), t, flags=re.I)
+        m = re.search(pat.replace(r"(?!\w)", r"(es|s)?(?!\w)"), t, flags=re.I)
         return m.start() if m else 10 ** 5
     return sorted(groups, key=first)
 
@@ -143,16 +143,22 @@ def _creature_ref(proj: dict, label: str, scene: str) -> Path:
     """One reference picture per story animal (cached in the project), painted alone on white."""
     word = label.split()[-1]
     winged = bool(re.search(PF.WINGED_RE, C.P._norm(scene))) and C.P._norm(word) not in PF.WINGED_KINDS
-    path = PR.path(proj["id"]) / "creatures" / f"{C.key(word)}{'-alado' if winged else ''}.png"
+    w = C.P._norm(word)
+    t = C.P._norm(scene)
+    baby = bool(re.search(r"\b(bebe|cria|baby)s?\s+(de\s+)?" + w, t) or re.search(r"\b" + w + r"\s+bebe", t))
+    path = PR.path(proj["id"]) / "creatures" / f"{C.key(word)}{'-bebe' if baby else ''}{'-alado' if winged else ''}.png"
     if not path.exists():
         es = proj.get("lang", "es") == "es"
-        what = (f"{label[0].upper()}{label[1:]} de verdad{', con alas de plumas en la espalda' if winged else ''}" if es
-                else f"A real {word}{' with feathered wings on its back' if winged else ''}")
-        prompt = (f"Ilustración 3D estilo película animada para niños, colores vivos. {what}, de cuerpo entero, "
+        scaly = C.P._norm(word) in PF.SCALY_KINDS
+        what = ((f"Un bebé {word} recién nacido, pequeño y tierno, de cabeza grande" if baby else
+                 f"{label[0].upper()}{label[1:]} de verdad") + (', con alas de plumas en la espalda' if winged else '') if es
+                else (f"A newborn baby {word}, small and cute, with a big head" if baby else f"A real {word}")
+                + (' with feathered wings on its back' if winged else ''))
+        prompt = (f"Render 3D de película animada estilo Pixar, volumen realista, iluminación suave de estudio, texturas detalladas. {what}, de cuerpo entero, "
                   f"visto de tres cuartos, el único ser en la imagen, centrado sobre un fondo blanco liso. "
-                  f"Pelaje natural visible en todo el cuerpo, sin ropa ni accesorios." if es else
-                  f"3D animated kids' movie illustration, vivid colors. {what}, full body, three-quarter view, "
-                  f"the only creature in the picture, centered on a plain white background. Natural fur on the whole body, "
+                  f"{'Piel natural con escamas' if scaly else 'Pelaje natural'} visible en todo el cuerpo, sin ropa ni accesorios." if es else
+                  f"Pixar-style 3D animated movie render, realistic volume, soft studio lighting, detailed textures. {what}, full body, three-quarter view, "
+                  f"the only creature in the picture, centered on a plain white background. Natural {'scaly skin' if scaly else 'fur'} on the whole body, "
                   f"no clothes or accessories.")
         images.generate(prompt, path, seed=4242, orientation="landscape")
     return path
