@@ -142,6 +142,40 @@ def _small_refs(refs: list, tmp: Path, scales: list | None = None) -> list[str]:
     return out
 
 
+EDIT_KEEP = "Keep everything else exactly the same: the same characters with the same faces, hair, clothes and poses, the same background, framing, lighting, colors and style."
+
+
+def edit_prompt(instruction: str, refs: list | None = None) -> str:
+    """The edit instruction; with extra references (label, path), say which image is which."""
+    text = instruction.strip().rstrip('.') + "."
+    if refs:
+        parts = [f"image {k + 2} shows {label}" for k, (label, _) in enumerate(refs)]
+        text = (f"Image 1 is the picture to change; " + ", ".join(parts) +
+                " — draw them exactly as they look there (same face, hair, clothes and colors), in the style of image 1. " + text)
+    return f"{text} {EDIT_KEEP}"
+
+
+def edit(src: Path, instruction: str, out_path: Path, *, seed: int, orientation: str = "landscape",
+         refs: list | None = None) -> None:
+    """Change one thing in a finished picture ("quita el perro de la derecha") with FLUX.2 klein's edit mode:
+    the picture is the first reference, then any extra references [(label, path)] (a character to add);
+    everything else is asked to stay as it is."""
+    refs = (refs or [])[:MAX_REFS - 1]
+    width, height = SIZES.get(orientation, SIZES["landscape"])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        model = _load("klein")
+        with tempfile.TemporaryDirectory(prefix="sb_edit_") as td:
+            im = Image.open(src).convert("RGB").resize((width, height), Image.LANCZOS)
+            p = Path(td) / "src.png"
+            im.save(p)
+            extra = _small_refs([path for _, path in refs], Path(td))
+            image = model.generate_image(seed=seed, prompt=edit_prompt(instruction, refs),
+                                         width=width, height=height, num_inference_steps=4, guidance=1.0,
+                                         image_paths=[str(p), *extra])
+        image.save(path=str(out_path), overwrite=True)
+
+
 def generate(prompt: str, out_path: Path, *, seed: int, orientation: str = "landscape",
              refs: list | None = None, scales: list | None = None) -> str:
     """Paint one picture. Returns which model painted it ("klein" or "zimage").

@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -102,27 +102,12 @@ def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = Fals
     groups = None
     use_openai = proj.get("painter") == "openai"
     max_refs = OI.MAX_REFS if use_openai else images.MAX_REFS
-    if proj.get("use_sheets", True) and (use_openai or images.klein_available()):
-        found = C.refs_for(s["prompt"], chars)
-        if found:
-            groups = C.plan_refs(found, max_refs, C.animals(chars))
-            refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups]
-            names = [C.key(n) for n, _ in found]
-            # Story animals without a sheet (a raccoon, a flying fox) get a painted reference of their own:
-            # without one, the model dresses them in a kid's clothes or gives a kid their tail.
-            present = [c for c in chars if C.mentions(s["prompt"], c["name"])]
-            scene = PF.scene_text(s["prompt"])
-            for label in PF._creatures(scene, present):
-                if len(groups) >= max_refs:
-                    break
-                groups.append(([label], [_creature_ref(proj, label, scene)]))
-                names.append(label)
-            # Image order = order of appearance in the scene: when the scene opens with "Una criatura…" and image 1
-            # is Sarita, the model hands Sarita's clothes to the creature.
-            groups = _scene_order(groups, scene)
-            refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups]
+    if _refs_usable(proj):
+        groups, names = _plan_refs(proj, s, chars, max_refs)
+        groups = groups or None
+        refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups] if groups else []
     # scene first, short descriptions, under the models' 512-token limit
-    prompt = PF.build(s["prompt"], chars, proj.get("lang", "es"), groups)
+    prompt = PF.build(s["prompt"], chars, proj.get("lang", "es"), groups, s.get("animals"))
     scales = _ref_scales(groups, chars) if groups else None
     if use_openai:
         res = OI.generate(prompt, PR.path(proj["id"]) / rel, orientation=proj["orientation"], refs=refs,
@@ -141,6 +126,91 @@ def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = Fals
     if as_option and s.get("image"):
         return                              # keep the current picture; the user picks later
     s["image"], s["image_stale"] = rel, False
+
+
+def _edit_refs(proj: dict, refs: list) -> list[tuple[str, Path]]:
+    """Extra references for an edit: [{"name": saved character}] or [{"file": "refs/x.png", "label": "el castillo"}]."""
+    out, d = [], PR.path(proj["id"])
+    for r in refs or []:
+        if r.get("name"):
+            p = C.sheet(r["name"])
+            if p:
+                out.append((r["name"], p))
+        elif r.get("file") and re.fullmatch(r"refs/[a-z0-9-]+\.png", r["file"]) and (d / r["file"]).exists():
+            out.append(((r.get("label") or "the reference").strip()[:60], d / r["file"]))
+    return out
+
+
+def _do_edit(proj: dict, i: int, instruction: str, src: str, refs: list | None = None) -> None:
+    """One edited version of page i's picture `src`, added to the page's history (the picture in use stays)."""
+    s = proj["slides"][i]
+    rel = _versioned(f"img/s{i:02d}_edit.png")
+    d = PR.path(proj["id"])
+    extra = _edit_refs(proj, refs)
+    if proj.get("painter") == "openai" and OI.available():
+        res = OI.edit(d / src, instruction, d / rel, orientation=proj["orientation"],
+                      quality=proj.get("openai_quality", "medium"), refs=extra)
+        proj["openai_usd"] = round(proj.get("openai_usd", 0) + res["usd"], 4)
+    else:
+        images.edit(d / src, instruction, d / rel, seed=random.randint(1000, 999999), orientation=proj["orientation"],
+                    refs=extra)
+    hist = s.setdefault("options", [])
+    if s.get("image") and s["image"] not in hist:
+        hist.insert(0, s["image"])
+    hist.append(rel)
+    s.setdefault("edits", {})[rel] = instruction + (" (with " + ", ".join(l for l, _ in extra) + ")" if extra else "")
+    if not s.get("image"):
+        s["image"] = rel
+
+
+def _refs_usable(proj: dict) -> bool:
+    return proj.get("use_sheets", True) and (proj.get("painter") == "openai" or images.klein_available())
+
+
+def _max_refs(proj: dict) -> int:
+    return OI.MAX_REFS if proj.get("painter") == "openai" else images.MAX_REFS
+
+
+def _plan_refs(proj: dict, s: dict, chars: list[dict], max_refs: int, paint: bool = True) -> tuple[list, list[str]]:
+    """The reference images for one page: sheets of the characters its prompt names, painted references of its
+    story animals, then the page's own edits (s["ref_edit"]: "off" = labels left out, "add" = saved characters
+    added, "files" = pictures uploaded for this page). paint=False only predicts (doesn't paint missing animals)."""
+    edit = s.get("ref_edit") or {}
+    off = {C.P._norm(x) for x in edit.get("off", [])}
+    found = [(n, p) for n, p in C.refs_for(s["prompt"], chars) if C.P._norm(n) not in off]
+    have = {C.key(n) for n, _ in found}
+    for n in edit.get("add", []):
+        p = C.sheet(n)
+        if p and C.key(n) not in have:
+            found.append((n, p))
+            have.add(C.key(n))
+    d = PR.path(proj["id"])
+    uploads = [(f["label"], d / f["file"]) for f in edit.get("files", []) if (d / f["file"]).exists()]
+    if not found and not uploads:
+        return [], []          # no characters with sheets: painted from the words alone (Z-Image locally)
+    room = max(1, max_refs - len(uploads))
+    groups = C.plan_refs(found, room, C.animals(chars)) if found else []
+    names = [C.key(n) for n, _ in found]
+    # Story animals without a sheet (a raccoon, a flying fox) get a painted reference of their own:
+    # without one, the model dresses them in a kid's clothes or gives a kid their tail.
+    present = [c for c in chars if C.mentions(s["prompt"], c["name"])]
+    scene = PF.scene_text(s["prompt"])
+    for label in PF._creatures(scene, present, s.get("animals")):
+        if C.P._norm(label) in off:
+            continue
+        if len(groups) >= room:
+            break
+        if _creature_path(proj, label, scene) in {p for _, ps in groups for p in ps}:
+            continue           # "el dragón" and "dragon" both found: one picture is enough
+        groups.append(([label], [_creature_ref(proj, label, scene) if paint else _creature_path(proj, label, scene)]))
+        names.append(label)
+    # Image order = order of appearance in the scene: when the scene opens with "Una criatura…" and image 1
+    # is Sarita, the model hands Sarita's clothes to the creature.
+    groups = _scene_order(groups, scene)
+    for label, p in uploads[:max_refs - len(groups)]:
+        groups.append(([label], [p]))
+        names.append(label)
+    return groups, names
 
 
 def _ref_scales(groups: list, chars: list[dict]) -> list | None:
@@ -180,20 +250,34 @@ def _creature_ref(proj: dict, label: str, scene: str) -> Path:
         return _creature_ref_locked(proj, label, scene)
 
 
-def _creature_ref_locked(proj: dict, label: str, scene: str) -> Path:
+def _creature_path(proj: dict, label: str, scene: str) -> Path:
     word = label.split()[-1]
     winged = bool(re.search(PF.WINGED_RE, C.P._norm(scene))) and C.P._norm(word) not in PF.WINGED_KINDS
+    w, t = C.P._norm(word), C.P._norm(scene)
+    baby = bool(re.search(r"\b(bebe|cria|baby)s?\s+(de\s+)?" + w, t) or re.search(r"\b" + w + r"\s+bebe", t))
+    return PR.path(proj["id"]) / "creatures" / f"{C.key(word)}{'-bebe' if baby else ''}{'-alado' if winged else ''}.png"
+
+
+def _creature_ref_locked(proj: dict, label: str, scene: str) -> Path:
+    word = label.split()[-1]
     w = C.P._norm(word)
     t = C.P._norm(scene)
+    winged = bool(re.search(PF.WINGED_RE, t)) and w not in PF.WINGED_KINDS
     baby = bool(re.search(r"\b(bebe|cria|baby)s?\s+(de\s+)?" + w, t) or re.search(r"\b" + w + r"\s+bebe", t))
-    path = PR.path(proj["id"]) / "creatures" / f"{C.key(word)}{'-bebe' if baby else ''}{'-alado' if winged else ''}.png"
+    path = _creature_path(proj, label, scene)
     if not path.exists():
         es = proj.get("lang", "es") == "es"
         scaly = C.P._norm(word) in PF.SCALY_KINDS
+        small = bool(re.search(r"\b(pequen\w*|little|small)\s+" + w, t))
+        # "pequeño dragón" → a little friendly one; "de verdad" made a big toothy beast for a little crying dragon
         what = ((f"Un bebé {word} recién nacido, pequeño y tierno, de cabeza grande" if baby else
+                 f"Un pequeño {word} tierno y simpático, de cabeza redonda y ojos grandes y expresivos" if small else
                  f"{label[0].upper()}{label[1:]} de verdad") + (', con alas de plumas en la espalda' if winged else '') if es
-                else (f"A newborn baby {word}, small and cute, with a big head" if baby else f"A real {word}")
-                + (' with feathered wings on its back' if winged else ''))
+                else (f"A newborn baby {word}, small and cute, with a big head" if baby else
+                      f"A little, cute and friendly {word} with a round head and big expressive eyes" if small else
+                      f"A real {word}") + (' with feathered wings on its back' if winged else ''))
+        if w == "dragon":   # a cute "pequeño dragón" came out wingless, then couldn't "extender sus alas"
+            what += ", con dos alas pequeñas en la espalda" if es else ", with two small wings on its back"
         prompt = (f"Render 3D de película animada estilo Pixar, volumen realista, iluminación suave de estudio, texturas detalladas. {what}, de cuerpo entero, "
                   f"visto de tres cuartos, el único ser en la imagen, centrado sobre un fondo blanco liso. "
                   f"{'Piel natural con escamas' if scaly else 'Pelaje natural'} visible en todo el cuerpo, sin ropa ni accesorios." if es else
@@ -447,6 +531,14 @@ def _run_job(pid: str, action: str, args: dict) -> None:
                 _do_image(proj, i, as_option=True)
                 PR.save(proj)
                 done += 1
+    elif action == "edit":
+        i, count = args["i"], args["count"]
+        for k in range(count):
+            _check(pid)
+            _status(pid, state="running", stage="images", done=k, total=count,
+                    message=f"Editing page {i} — version {k + 1} of {count}" + (" (loading model…)" if k == 0 else ""))
+            _do_edit(proj, i, args["instruction"], args["src"], args.get("refs"))
+            PR.save(proj)
     elif action == "image":
         i = args["i"]
         _status(pid, state="running", stage="images", done=0, total=1, message=f"Repainting page {i}")
@@ -740,6 +832,39 @@ def repaint_many(pid: str, data: dict):
 MAX_OPTIONS = 10
 
 
+@app.post("/api/projects/{pid}/slides/{i}/edit")
+def edit_picture(pid: str, i: int, data: dict):
+    """{"instruction": "quita el perro de la derecha", "count": 3, "file": version to edit (default: the one in use)}"""
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    s = proj["slides"][i]
+    instruction = str(data.get("instruction") or "").strip()[:600]
+    if not instruction:
+        raise HTTPException(400, "Write what to change (e.g. \"quita el perro de la derecha\").")
+    src = data.get("file") or s.get("image")
+    if not src or (src != s.get("image") and src not in s.get("options", [])):
+        raise HTTPException(400, "This page has no picture to edit yet.")
+    count = max(1, min(MAX_OPTIONS, int(data.get("count") or 1)))
+    refs = [r for r in (data.get("refs") or []) if isinstance(r, dict)][:_max_refs(proj) - 1]
+    if len(_edit_refs(proj, refs)) < len(refs):
+        raise HTTPException(400, "One of the reference pictures is missing — remove it and add it again.")
+    return _enqueue(pid, "edit", i=i, instruction=instruction, count=count, src=src, refs=refs)
+
+
+@app.post("/api/projects/{pid}/edit-refs/upload")
+async def upload_edit_ref(pid: str, file: UploadFile, label: str = Form(...)):
+    """A picture to use while editing (a new character, a toy): saved with the story, nothing is marked for repaint."""
+    _get(pid)
+    label = label.strip()[:60]
+    if not label:
+        raise HTTPException(400, "Say what the picture shows (e.g. \"el perro Max\").")
+    import secrets
+    rel = f"refs/{C.key(label)}-{secrets.token_hex(3)}.png"
+    _save_ref_picture(await file.read(), PR.path(pid) / rel)
+    return {"file": rel, "label": label, "image": _ref_url(pid, PR.path(pid) / rel)}
+
+
 @app.post("/api/projects/{pid}/options")
 def paint_options(pid: str, data: dict):
     proj = _get(pid)
@@ -758,6 +883,190 @@ def _edit_now_and_during_job(pid: str, fn) -> dict:
     proj = _get(pid)
     fn(proj)
     return PR.save(proj)
+
+
+# ---------------------------------------------------------------- a page's reference pictures
+def _ref_url(pid: str, p: Path) -> str | None:
+    if not p.exists():
+        return None
+    v = int(p.stat().st_mtime)
+    if p.parent == C.CAST:
+        return f"/cast/{p.name}?v={v}"
+    return f"/files/{pid}/{p.relative_to(PR.path(pid)).as_posix()}?v={v}"
+
+
+def _ref_kind(pid: str, p: Path) -> str:
+    if p.parent == C.CAST:
+        return "sheet"
+    return "creature" if p.parent.name == "creatures" else "upload"
+
+
+@app.get("/api/projects/{pid}/slides/{i}/refs")
+def slide_refs(pid: str, i: int):
+    """What the next painting of page i would send as reference pictures (and the page's edits)."""
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    s = proj["slides"][i]
+    chars = PR.characters(proj)
+    mx = _max_refs(proj)
+    groups, _ = _plan_refs(proj, s, chars, mx, paint=False)
+    edit = s.get("ref_edit") or {}
+    uploaded = {f["file"]: f["label"] for f in edit.get("files", [])}
+    items = []
+    for names, ps in groups:
+        kind = "lineup" if len(ps) > 1 else _ref_kind(pid, ps[0])
+        it = {"labels": names, "kind": kind, "images": [_ref_url(pid, p) for p in ps]}
+        if kind in ("creature", "upload"):
+            it["file"] = ps[0].relative_to(PR.path(pid)).as_posix()
+        items.append(it)
+    used = {C.key(n) for names, _ in groups for n in names}
+    people = {C.key(c["name"]): c["name"] for c in C.load_people()}
+    people.update({C.key(c["name"]): c["name"] for c in chars})
+    addable = [{"name": n, "image": _ref_url(pid, C.sheet(n))} for k, n in sorted(people.items(), key=lambda x: x[1])
+               if k not in used and C.sheet(n)]
+    return {"usable": _refs_usable(proj), "max": mx, "painter": "openai" if proj.get("painter") == "openai" else "local",
+            "items": items, "off": edit.get("off", []), "add": edit.get("add", []),
+            "files": [{"file": f, "label": l} for f, l in uploaded.items()], "addable": addable,
+            "animals": _page_animals(s, chars),
+            "last": s.get("refs") or []}
+
+
+def _page_animals(s: dict, chars: list[dict]) -> list[dict]:
+    scene = PF.scene_text(s["prompt"])
+    present = [c for c in chars if C.mentions(s["prompt"], c["name"])]
+    return [{"label": l, "real": PF.creature_is_real(l, scene, s.get("animals"))}
+            for l in PF._creatures(scene, present, all_found=True)]
+
+
+@app.post("/api/projects/{pid}/slides/{i}/animals")
+def set_page_animal(pid: str, i: int, data: dict):
+    """{"label": "la tortuga", "real": false} — on this page the word isn't a real animal (a turtle-shaped island):
+    no "es un animal de verdad" line and no animal reference. The picture is marked for repaint."""
+    label, real = str(data.get("label", "")), bool(data.get("real"))
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+
+    def apply(p):
+        s = p["slides"][i]
+        s.setdefault("animals", {})[label] = real
+        if s.get("image"):
+            s["image_stale"] = True
+    return _edit_now_and_during_job(pid, apply)
+
+
+def _set_ref_edit(pid: str, i: int, change) -> dict:
+    def apply(p):
+        s = p["slides"][i]
+        e = s.get("ref_edit") or {"off": [], "add": [], "files": []}
+        for k in ("off", "add", "files"):
+            e.setdefault(k, [])
+        change(e)
+        if any(e.values()):
+            s["ref_edit"] = e
+        else:
+            s.pop("ref_edit", None)
+        if s.get("image"):
+            s["image_stale"] = True
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    return _edit_now_and_during_job(pid, apply)
+
+
+@app.post("/api/projects/{pid}/slides/{i}/refs")
+def edit_slide_refs(pid: str, i: int, data: dict):
+    """{"op": "off"|"on"|"add"|"unadd"|"drop", "label"/"name"/"file": …} — one change to the page's references."""
+    op = data.get("op")
+    val = str(data.get("label") or data.get("name") or data.get("file") or "").strip()
+    if not val or op not in ("off", "on", "add", "unadd", "drop"):
+        raise HTTPException(400, "Bad reference change.")
+
+    def change(e):
+        if op == "off" and val not in e["off"]:
+            e["off"].append(val)
+        elif op == "on":
+            e["off"] = [x for x in e["off"] if C.P._norm(x) != C.P._norm(val)]
+        elif op == "add":
+            if not C.sheet(val):
+                raise HTTPException(400, f"{val} has no character sheet yet.")
+            e["off"] = [x for x in e["off"] if C.P._norm(x) != C.P._norm(val)]
+            if C.key(val) not in {C.key(x) for x in e["add"]}:
+                e["add"].append(val)
+        elif op == "unadd":
+            e["add"] = [x for x in e["add"] if C.key(x) != C.key(val)]
+        elif op == "drop":
+            e["files"] = [f for f in e["files"] if f["file"] != val]
+    out = _set_ref_edit(pid, i, change)
+    if op == "drop" and val.startswith("refs/") and ".." not in val:
+        still = any(f["file"] == val for s in out["slides"] for f in (s.get("ref_edit") or {}).get("files", []))
+        if not still:
+            (PR.path(pid) / val).unlink(missing_ok=True)
+    return out
+
+
+def _save_ref_picture(data: bytes, out: Path) -> None:
+    from PIL import Image
+    import io
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception:
+        raise HTTPException(400, "That file isn't a picture I can read (use PNG, JPG or WEBP).")
+    im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
+    im.thumbnail((1536, 1536), Image.LANCZOS)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out)
+
+
+@app.post("/api/projects/{pid}/slides/{i}/refs/upload")
+async def upload_slide_ref(pid: str, i: int, file: UploadFile, label: str = Form(...)):
+    """A picture of anything (a castle, a boat, a creature) used as a reference for this page only."""
+    label = label.strip()[:60]
+    if not label:
+        raise HTTPException(400, "Say what the picture shows (e.g. \"el castillo\").")
+    import secrets
+    rel = f"refs/{C.key(label)}-{secrets.token_hex(3)}.png"
+    _save_ref_picture(await file.read(), PR.path(pid) / rel)
+    return _set_ref_edit(pid, i, lambda e: e["files"].append({"file": rel, "label": label}))
+
+
+@app.post("/api/projects/{pid}/creatures/replace")
+async def replace_creature(pid: str, file: UploadFile, path: str = Form(...)):
+    """Swap a story animal's painted reference (for every page of this story that uses it); those pages need a repaint."""
+    if not re.fullmatch(r"creatures/[a-z0-9-]+\.png", path):
+        raise HTTPException(400, "Bad reference.")
+    _save_ref_picture(await file.read(), PR.path(pid) / path)
+    proj = _get(pid)
+    chars = PR.characters(proj)
+    target = PR.path(pid) / path
+
+    def mark(p):
+        for s in p["slides"]:
+            if s.get("image") and any(target in ps for _, ps in _plan_refs(p, s, chars, _max_refs(p), paint=False)[0]):
+                s["image_stale"] = True
+    return _edit_now_and_during_job(pid, mark)
+
+
+@app.post("/api/projects/{pid}/creatures/repaint")
+def repaint_creature(pid: str, data: dict):
+    """Forget a story animal's reference: the next painting of a page with it paints a new one."""
+    path = str(data.get("path", ""))
+    if not re.fullmatch(r"creatures/[a-z0-9-]+\.png", path):
+        raise HTTPException(400, "Bad reference.")
+    proj = _get(pid)
+    chars = PR.characters(proj)
+    target = PR.path(pid) / path
+    hits = [n for n, s in enumerate(proj["slides"])
+            if any(target in ps for _, ps in _plan_refs(proj, s, chars, _max_refs(proj), paint=False)[0])]
+    target.unlink(missing_ok=True)
+
+    def mark(p):
+        for n in hits:
+            if p["slides"][n].get("image"):
+                p["slides"][n]["image_stale"] = True
+    return _edit_now_and_during_job(pid, mark)
 
 
 @app.post("/api/projects/{pid}/slides/{i}/choose")

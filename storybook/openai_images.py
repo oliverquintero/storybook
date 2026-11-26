@@ -116,6 +116,41 @@ def cost(usage: dict | None) -> float:
     return round((text_in * PRICE["text_in"] + image_in * PRICE["image_in"] + out * PRICE["out"]) / 1e6, 4)
 
 
+def edit(src: Path, instruction: str, out_path: Path, *, orientation: str = "landscape", quality: str = "medium",
+         refs: list | None = None) -> dict:
+    """Change one thing in a finished picture; the picture goes in at up to 2048 px so details survive."""
+    k = key()
+    if not k:
+        raise RuntimeError("Add your OpenAI API key first (⚙️ Settings).")
+    from . import images
+    im = Image.open(src).convert("RGB")
+    im.thumbnail((2048, 2048), Image.LANCZOS)
+    refs = (refs or [])[:MAX_REFS - 1]
+    prompt = images.edit_prompt(instruction, refs)
+    extra = _ref_files([path for _, path in refs])
+    last = None
+    for size in SIZES.get(orientation, SIZES["landscape"]):
+        fields = {"model": model(), "prompt": prompt, "size": size,
+                  "quality": quality if quality in QUALITIES else "medium", "n": "1"}
+        r = httpx.post(f"{API}/images/edits", headers={"Authorization": f"Bearer {k}"}, data=fields,
+                       files=[("image[]", ("picture.png", _png(im), "image/png")), *extra], timeout=300)
+        if r.status_code == 400 and "size" in r.text.lower():
+            last = r
+            continue
+        if r.status_code >= 400:
+            try:
+                msg = r.json()["error"]["message"]
+            except Exception:
+                msg = r.text[:300]
+            raise RuntimeError(f"OpenAI: {msg}")
+        body = r.json()
+        out = Image.open(io.BytesIO(base64.b64decode(body["data"][0]["b64_json"]))).convert("RGB")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        _fit(out, orientation).save(out_path)
+        return {"usd": cost(body.get("usage")), "size": size}
+    raise RuntimeError(f"OpenAI refused every size: {last.text[:300] if last is not None else ''}")
+
+
 def generate(prompt: str, out_path: Path, *, orientation: str = "landscape", refs: list | None = None,
              quality: str = "medium", scales: list | None = None) -> dict:
     """Paint one picture. Returns {"usd": cost of this call, "size": the size OpenAI painted}."""

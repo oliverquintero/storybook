@@ -121,7 +121,7 @@ PET_EN = ("{name} is a real four-legged {kind}, knee-high to the children, with 
 
 # Story creatures that aren't saved characters (no sheet): without a word, the model fuses them with a kid
 # (a raccoon with Aitana's blouse and glasses).
-_CREATURES = {"mapache": "el mapache", "conejo": "el conejo", "coneja": "la coneja", "buho": "el búho", "zorro": "el zorro",
+_CREATURES = {"mapache": "el mapache", "castor": "el castor", "beaver": "beaver", "conejo": "el conejo", "coneja": "la coneja", "buho": "el búho", "zorro": "el zorro",
               "dragon": "el dragón", "mariposa": "la mariposa", "abeja": "la abeja", "ardilla": "la ardilla",
               "raton": "el ratón", "panda": "el panda", "oso": "el oso", "elefante": "el elefante", "leon": "el león",
               "mono": "el mono", "pinguino": "el pingüino", "jirafa": "la jirafa", "pez": "el pez", "pato": "el pato", "gato": "el gato", "pajaro": "el pájaro", "tortuga": "la tortuga",
@@ -142,8 +142,21 @@ def scene_text(prompt: str) -> str:
     return " ".join(_blocks(prompt)["scene"])
 
 
-def _creatures(scene: str, present: list[dict]) -> list[str]:
+_SHAPED = r"(forma de|figura de|shaped like|in the shape of)\s+(un|una|unos|unas|a|an)?\s*$"
+
+
+def _shaped_only(w: str, t: str) -> bool:
+    """Every mention is "con forma de tortuga" / "turtle-shaped": a thing shaped like the animal, not the animal."""
+    ms = list(re.finditer(r"\b" + w + r"(es|s)?\b", t))
+    return bool(ms) and all(re.search(_SHAPED, t[:m.start()]) or re.match(r"\s*-?\s*shaped", t[m.end():]) for m in ms)
+
+
+def _creatures(scene: str, present: list[dict], real: dict | None = None, all_found: bool = False) -> list[str]:
+    """Story animals named in the scene (labels like "la tortuga"). real = the page's choices {label: True/False}:
+    False = not a real animal here (the line and its reference are left out), True = real even if "con forma de".
+    all_found=True lists everything found, choices aside."""
     t = C.P._norm(scene)
+    real = real or {}
     pet_kinds = {C.P._norm(m.group(0)) for c in present
                  for m in [re.search(C.ANIMAL_WORDS, C.P._norm(c["description"]))] if m and c["name"] in C.animals(present)}
     out = []
@@ -156,7 +169,13 @@ def _creatures(scene: str, present: list[dict]) -> list[str]:
     for vague in ("la criatura", "creature"):     # "una criatura con cuerpo de zorro" is the fox, not a second animal
         if vague in out and len(out) > 1:
             out.remove(vague)
-    return out
+    if all_found:
+        return out
+    return [l for l in out if real.get(l, not _shaped_only(C.P._norm(l.split()[-1]), t))]
+
+
+def creature_is_real(label: str, scene: str, real: dict | None = None) -> bool:
+    return (real or {}).get(label, not _shaped_only(C.P._norm(label.split()[-1]), C.P._norm(scene)))
 
 
 # Where the shorter one's head reaches on the tallest, by height ratio.
@@ -211,7 +230,7 @@ def _animal_words(look: str) -> str:
 
 
 def build(prompt: str, chars: list[dict], lang: str,
-          groups: list[tuple[list[str], list[Path]]] | None = None) -> str:
+          groups: list[tuple[list[str], list[Path]]] | None = None, real: dict | None = None) -> str:
     es = lang == "es"
     b = _blocks(prompt)
     present = [c for c in chars if C.mentions(prompt, c["name"])]
@@ -233,7 +252,7 @@ def build(prompt: str, chars: list[dict], lang: str,
                 if new != line:
                     scene[i] = new
                     break
-    others_all = _creatures(" ".join(b["scene"]), present)
+    others_all = _creatures(" ".join(b["scene"]), present, real)
     ref = C.reference_text(groups, present, lang, with_count=False) if groups else ""
     count = C.reference_text(groups, present, lang, with_count="only") if groups else ""
 
@@ -251,7 +270,7 @@ def build(prompt: str, chars: list[dict], lang: str,
                 sizes = height_line(people, es)
                 if sizes:
                     parts.append(sizes)
-            others = _creatures(" ".join(scene), present)
+            others = _creatures(" ".join(b["scene"]), present, real)
             winged = bool(re.search(WINGED_RE, C.P._norm(" ".join(scene))))
             if others and n:
                 t_scene = C.P._norm(" ".join(scene))

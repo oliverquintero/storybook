@@ -66,6 +66,25 @@ textarea{resize:vertical}
 .page .sel.on{background:var(--accent)}
 .page.picked{outline:4px solid var(--accent);outline-offset:-4px}
 .opts{display:flex;gap:6px;overflow-x:auto;padding:8px 10px 2px}
+.refgrid{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.ref{position:relative;width:104px;font-size:12px;text-align:center}
+.ref .im{height:104px;background:#fff;border:2px solid var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#999;font-size:11px;padding:4px}
+.ref .im img{max-width:100%;max-height:100%;object-fit:contain}
+.ref .im.multi img{max-width:34%}
+.ref .nm{font-weight:700;margin-top:3px;word-break:break-word}
+.ref .k{color:var(--muted);font-size:11px}
+.ref .k a,.refs-off a,.ref .nm a{cursor:pointer;text-decoration:underline}
+.ref .del{position:absolute;top:2px;right:6px;color:#fff;font:900 19px/1 system-ui,sans-serif;cursor:pointer;
+  -webkit-text-stroke:1.5px #000;paint-order:stroke fill}
+.ref .del:hover{transform:scale(1.2)}
+.refs-off{font-size:12px;color:var(--muted);margin:4px 0}
+.refs-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.refs-add select{width:auto}
+.editbox{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.editbox .row2{display:flex;gap:6px;align-items:center;font-size:13px}
+.anims{font-size:12px;color:var(--muted);margin-top:8px;display:flex;flex-direction:column;gap:4px}
+.anims b{color:var(--ink)}
+.anims label{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:13px}
 .opts .v{position:relative;flex:none}
 .opts .v .del{position:absolute;top:1px;right:5px;color:#fff;font:900 19px/1 system-ui,sans-serif;cursor:pointer;
   -webkit-text-stroke:1.6px #000;paint-order:stroke fill;text-shadow:0 0 2px #000}
@@ -86,6 +105,11 @@ textarea{resize:vertical}
 .optsbar a{cursor:pointer}
 .selbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:14px}
 .selbar a{cursor:pointer}
+.selbar.float{position:sticky;top:10px;z-index:40;background:var(--panel);border:2px solid var(--line);border-radius:16px;
+  padding:10px 46px 10px 14px;box-shadow:0 6px 20px rgba(0,0,0,.14)}
+.selbar .close{position:absolute;top:50%;right:12px;transform:translateY(-50%);cursor:pointer;font:900 18px/1 system-ui,sans-serif;
+  color:var(--muted);padding:4px}
+.selbar .close:hover{color:var(--ink)}
 .page .stale{position:absolute;top:44px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px}
 .page .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
 .page textarea{font-size:14px}
@@ -347,7 +371,7 @@ function render(){
     ${musicHtml(p)}
     ${castHtml(p)}
     <h3 style="margin:26px 0 12px">Pages</h3>
-    <div class="selbar" id="selbar">${selBarHtml()}</div>
+    <div class="selbar ${SEL_DOCKED?'':'float'}" id="selbar">${selBarHtml()}</div>
     <div class="grid ${p.orientation}">${p.slides.map(pageHtml).join('')}</div>`;
   fillVoices('p-voice', p.lang, p.voice);
 }
@@ -384,10 +408,19 @@ async function stopJobId(pid){
 }
 setInterval(pollJobs, 2000); setTimeout(pollJobs, 300);
 let SEL = {id: null, pages: new Set()};
+// The Pages bar floats at the top of the screen while scrolling; ✕ puts it back in its place (remembered on this device).
+let SEL_DOCKED = false; try { SEL_DOCKED = localStorage.getItem('selDocked') === '1' } catch {}
+function dockSel(v){
+  SEL_DOCKED = v; try { localStorage.setItem('selDocked', v ? '1' : '0') } catch {}
+  const b = $('#selbar'); if (b) b.classList.toggle('float', !v);
+  refreshSel();
+}
 function selSet(){ if (!CUR || SEL.id !== CUR.id) SEL = {id: CUR && CUR.id, pages: new Set()}; return SEL.pages }
 function selBarHtml(){
   const n = selSet().size, oa = CUR.painter === 'openai';
-  const links = `Select: <a onclick="selPages('all')">all</a> · <a onclick="selPages('stale')">needs repaint</a> · <a onclick="selPages('none')">none</a>`;
+  const links = `Select: <a onclick="selPages('all')">all</a> · <a onclick="selPages('stale')">needs repaint</a> · <a onclick="selPages('none')">none</a>`
+    + (SEL_DOCKED ? ` · <a onclick="dockSel(false)" title="Keep this bar on screen while you scroll">📌 keep on screen</a>`
+                  : `<span class="close" title="Close: put this bar back in its place" onclick="dockSel(true)">✕</span>`);
   if (!n) return `<span class="hint">Tick the ○ on pictures to repaint several at once.</span><span class="hint">${links}</span>`;
   const k = SEL.optN || 1, pics = n * k, hrs = oa ? pics / 3 * 0.6 / 60 : pics / 60;
   const when = hrs < 1 ? `~${Math.max(1, Math.round(hrs*60))} min` : `~${hrs.toFixed(1)} h`;
@@ -417,22 +450,38 @@ function selPages(which){
 }
 async function delVersion(i, f){
   if (!confirm('Delete this version of the picture? This can\'t be undone.')) return;
-  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/versions/delete`, {method:'POST', body: JSON.stringify({file: f})}), job: CUR.job}; render(); }
+  try { gotSlide(i, await api(`/api/projects/${CUR.id}/slides/${i}/versions/delete`, {method:'POST', body: JSON.stringify({file: f})})); }
   catch(e){ alert(e.message) }
 }
+// Redraw one page card in place (no full re-render, so the page doesn't jump).
+function renderPage(i){
+  const el = document.querySelector(`.page[data-i="${i}"]`);
+  if (!el) return render();
+  const y = scrollY;
+  const sx = [...el.querySelectorAll('.opts')].map(o => o.scrollLeft);   // the versions strip keeps its place
+  const t = document.createElement('div'); t.innerHTML = pageHtml(CUR.slides[i], i);
+  const nu = t.firstElementChild;
+  el.replaceWith(nu);
+  nu.querySelectorAll('.opts').forEach((o, k) => { o.scrollLeft = sx[k] || 0; });
+  scrollTo(0, y);
+}
+function gotSlide(i, proj){ CUR = {...proj, job: CUR.job}; renderPage(i); }
 async function chooseOpt(i, f){
-  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/choose`, {method:'POST', body: JSON.stringify({file: f})}), job: CUR.job}; render(); }
-  catch(e){ alert(e.message) }
+  const s = CUR.slides[i], was = s.image;
+  if (was === f) return;
+  s.image = f; s.image_stale = false; renderPage(i);           // instant: the version is already loaded
+  try { gotSlide(i, await api(`/api/projects/${CUR.id}/slides/${i}/choose`, {method:'POST', body: JSON.stringify({file: f})})); }
+  catch(e){ s.image = was; renderPage(i); alert(e.message) }
 }
 async function clearOpts(i){
   if (!confirm('Keep only the chosen picture and delete the other options for this page?')) return;
-  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/options/clear`, {method:'POST', body: JSON.stringify({})}), job: CUR.job}; render(); }
+  try { gotSlide(i, await api(`/api/projects/${CUR.id}/slides/${i}/options/clear`, {method:'POST', body: JSON.stringify({})})); }
   catch(e){ alert(e.message) }
 }
 function optsHtml(s, i){
   const o = s.options || [];
   if (o.length < 2) return '';
-  return `<div class="opts">${o.map((f, k) => `<span class="v"><img src="${file(f)}" loading="lazy" class="${f===s.image?'on':''}" title="Version ${k+1}${f===s.image?' (in use)':' — click to use this one'}" onclick="chooseOpt(${i}, '${f}')"><span class="del" title="Delete this version" onclick="delVersion(${i}, '${f}')">✕</span></span>`).join('')}</div>
+  return `<div class="opts" title="Newest first">${o.map((f, k) => [f, k]).reverse().map(([f, k]) => `<span class="v"><img src="${file(f)}" loading="lazy" class="${f===s.image?'on':''}" title="Version ${k+1}${f===s.image?' (in use)':' — click to use this one'}${s.edits&&s.edits[f]?' — edited: '+esc(s.edits[f]):''}" onclick="chooseOpt(${i}, '${f}')"><span class="del" title="Delete this version" onclick="delVersion(${i}, '${f}')">✕</span></span>`).join('')}</div>
     <div class="optsbar">Using version ${o.indexOf(s.image)+1 || '–'} of ${o.length} · <a onclick="clearOpts(${i})">keep only this one</a></div>`;
 }
 async function repaintSel(){
@@ -442,6 +491,141 @@ async function repaintSel(){
     await api(`/api/projects/${CUR.id}/repaint`, {method:'POST', body: JSON.stringify({pages, count: SEL.optN || 1, rebuild_video: SEL.video!==false})});
     selSet().clear(); await refresh();
   } catch(e){ alert(e.message) }
+}
+// ---------------------------------------------------------------- a page's reference pictures
+const OPEN = new Set();   // open <details> per page, kept across re-renders
+const REFS = {};          // page → its references (from the server)
+function detToggle(el){
+  const k = el.dataset.k;
+  if (el.open) { OPEN.add(k); if (/^(refs|prompt)-/.test(k)) loadRefs(+k.split('-')[1]); } else OPEN.delete(k);
+}
+async function loadRefs(i){
+  try { REFS[i] = await api(`/api/projects/${CUR.id}/slides/${i}/refs`); } catch(e){ REFS[i] = {error: e.message} }
+  const el = document.getElementById('refs-'+i); if (el) el.innerHTML = refsHtml(i);
+  const an = document.getElementById('anim-'+i); if (an) an.innerHTML = animalsHtml(i);
+}
+function animalsHtml(i){
+  const r = REFS[i];
+  if (!r || !r.animals || !r.animals.length) return '';
+  return `<div class="anims"><b>Animals found in the scene</b> — ticked = a real animal: the prompt adds “…es un animal de verdad, con su pelaje/escamas…” and it gets a reference picture. Untick when the word isn't the animal itself (an island shaped like a turtle).
+    ${r.animals.map(a => `<label><input type="checkbox" ${a.real?'checked':''} data-v="${esc(a.label)}" onchange="setAnimal(${i},this)"> ${esc(a.label)} is a real animal</label>`).join('')}</div>`;
+}
+async function setAnimal(i, el){
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/animals`, {method:'POST', body: JSON.stringify({label: el.dataset.v, real: el.checked})}), job: CUR.job};
+        await loadRefs(i); renderPage(i); } catch(e){ alert(e.message) }
+}
+function refsHtml(i){
+  const r = REFS[i];
+  if (!r) return '<div class="hint">Loading…</div>';
+  if (r.error) return `<div class="hint">${esc(r.error)}</div>`;
+  const added = new Set(r.add.map(slug));
+  const kinds = {sheet:'character sheet', creature:'story animal', upload:'your picture', lineup:'lineup'};
+  const tile = (it, n) => {
+    const one = it.labels[0];
+    const del = it.kind==='upload' ? `data-op="drop" data-v="${esc(it.file)}"`
+      : it.kind==='lineup' ? '' : `data-op="${added.has(slug(one))?'unadd':'off'}" data-v="${esc(one)}"`;
+    const names = it.kind==='lineup'
+      ? it.labels.map(l => `${esc(l)} <a title="Leave out" data-op="${added.has(slug(l))?'unadd':'off'}" data-v="${esc(l)}" onclick="refOp(${i},this)">✕</a>`).join('<br>')
+      : esc(one);
+    const im = it.images.filter(Boolean).length ? it.images.map(u => u ? `<img src="${u}">` : '').join('') : 'painted on the next repaint';
+    const cre = it.kind==='creature' ? `<br><label style="cursor:pointer;text-decoration:underline">replace<input type="file" accept="image/*" hidden data-v="${esc(it.file)}" onchange="replaceCreature(${i},this)"></label> · <a data-v="${esc(it.file)}" onclick="repaintCreature(${i},this)">paint new</a>` : '';
+    return `<div class="ref"><div class="im ${it.images.length>1?'multi':''}">${im}</div>
+      ${del ? `<span class="del" title="Leave this reference out of this page" ${del} onclick="refOp(${i},this)">✕</span>` : ''}
+      <div class="nm">${n}. ${names}</div><div class="k">${kinds[it.kind]}${cre}</div></div>`;
+  };
+  const head = !r.usable
+    ? `<div class="hint">Reference pictures are off for this story (“Use character sheets” is off, or FLUX klein isn't installed): pictures are painted from the words alone.</div>`
+    : `<div class="hint">Sent with the prompt, in this order (“imagen 1, 2…”): ${r.items.length} of max ${r.max} (${r.painter==='openai'?'OpenAI':'FLUX klein'}). Any change marks the picture for repaint.</div>`;
+  const grid = r.items.length ? `<div class="refgrid">${r.items.map((it, k) => tile(it, k+1)).join('')}</div>`
+    : `<div class="hint" style="margin:8px 0">None — no character with a sheet is named in this page's prompt, so it's painted from the words alone${r.painter==='local'?' (Z-Image)':''}.</div>`;
+  const off = r.off.length ? `<div class="refs-off">Left out: ${r.off.map(l => `${esc(l)} <a data-op="on" data-v="${esc(l)}" onclick="refOp(${i},this)">↺ put back</a>`).join(' · ')}</div>` : '';
+  const add = `<div class="refs-add">
+    ${r.addable.length ? `<select onchange="if(this.value){this.dataset.op='add';this.dataset.v=this.value;refOp(${i},this)}"><option value="">+ Add a character…</option>${r.addable.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('')}</select>` : ''}
+    <label class="btn small" style="margin:0">⬆ Add a picture<input type="file" accept="image/*" hidden onchange="uploadRef(${i},this)"></label></div>
+    <div class="hint">Add a picture of anything this page needs to look a certain way (a place, a boat, an animal). An added character isn't described in the prompt unless you name them there too.</div>`;
+  return head + grid + off + add;
+}
+async function refOp(i, el){
+  const op = el.dataset.op, v = el.dataset.v, body = {op};
+  body[op==='drop' ? 'file' : 'label'] = v;
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/refs`, {method:'POST', body: JSON.stringify(body)}), job: CUR.job};
+        await loadRefs(i); renderPage(i); } catch(e){ alert(e.message) }
+}
+async function uploadRef(i, inp){
+  if (!inp.files[0]) return;
+  const label = prompt('What does this picture show? It is named like that in the prompt (e.g. "el castillo", "el barco").');
+  if (!label) { inp.value = ''; return; }
+  const fd = new FormData(); fd.append('file', inp.files[0]); fd.append('label', label);
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/refs/upload`, {method:'POST', body: fd}), job: CUR.job};
+        await loadRefs(i); renderPage(i); } catch(e){ alert(e.message) }
+}
+async function replaceCreature(i, inp){
+  if (!inp.files[0]) return;
+  const fd = new FormData(); fd.append('file', inp.files[0]); fd.append('path', inp.dataset.v);
+  try { CUR = {...await api(`/api/projects/${CUR.id}/creatures/replace`, {method:'POST', body: fd}), job: CUR.job};
+        await loadRefs(i); renderPage(i); } catch(e){ alert(e.message) }
+}
+async function repaintCreature(i, el){
+  if (!confirm('Forget this animal\'s reference picture? A new one is painted the next time a page with it is painted (every page that uses it is marked for repaint).')) return;
+  try { CUR = {...await api(`/api/projects/${CUR.id}/creatures/repaint`, {method:'POST', body: JSON.stringify({path: el.dataset.v})}), job: CUR.job};
+        await loadRefs(i); renderPage(i); } catch(e){ alert(e.message) }
+}
+// ---------------------------------------------------------------- edit a finished picture
+const EDIT = {};   // page → {text, n} typed so far (kept across re-renders)
+function editHtml(s, i){
+  const e = EDIT[i] || {}, oa = CUR.painter === 'openai';
+  const n = e.n || (oa ? 1 : 3);
+  return `<div class="editbox">
+    <textarea rows="2" placeholder="What to change, e.g. “quita el perro café de la derecha” or “agrega a Hermes sentado junto a Aitana”" oninput="(EDIT[${i}]=EDIT[${i}]||{}).text=this.value">${esc(e.text||'')}</textarea>
+    ${editRefsHtml(i)}
+    <div class="row2">
+      <button class="btn primary small" ${busy()?'disabled':''} onclick="editPic(${i})">🪄 Edit</button>
+      <input type="number" min="1" max="10" value="${n}" style="width:56px;padding:4px 6px" onchange="(EDIT[${i}]=EDIT[${i}]||{}).n=Math.max(1,Math.min(10,+this.value||1));renderPage(${i})">
+      <span>version${n>1?'s':''}</span>
+    </div>
+    <div class="hint">Edits the picture in use (version ${(s.options||[]).indexOf(s.image)+1 || 1}); everything else is asked to stay the same. The results are added to the versions above — click one to use it. ${oa ? `OpenAI, ≈ $${(n*0.07).toFixed(2)} USD.` : `Local FLUX klein, ~1 min each. It sometimes changes a little more than asked: paint 2–3 and choose.`}</div>
+  </div>`;
+}
+function editRefsHtml(i){
+  const e = EDIT[i] || {}, refs = e.refs || [], max = (CUR.painter === 'openai' ? 10 : 4) - 1;
+  const have = new Set(refs.filter(r => r.name).map(r => slug(r.name)));
+  const chars = (CAST.people || []).filter(c => CAST.sheets && CAST.sheets[slug(c.name)] && !have.has(slug(c.name)));
+  const chips = refs.map((r, k) => `<span class="ref"><span class="im"><img src="${esc(r.image)}"></span><span class="nm">${esc(r.name || r.label)}</span>
+      <span class="del" title="Don't send this one" onclick="editRefDrop(${i},${k})">✕</span></span>`).join('');
+  return `<div class="hint" style="margin:0">Also send (optional) — to add a character or a thing, give its picture: imagen 2${max>1?', 3…':''} (up to ${max})</div>
+    ${refs.length ? `<div class="refgrid">${chips}</div>` : ''}
+    ${refs.length < max ? `<div class="refs-add">
+      ${chars.length ? `<select onchange="editRefChar(${i}, this.value)"><option value="">+ Add a character…</option>${chars.map(c => `<option>${esc(c.name)}</option>`).join('')}</select>` : ''}
+      <button class="btn small" onclick="editRefUpload(${i})">⬆ Add a picture</button></div>` : ''}`;
+}
+function editRefChar(i, name){
+  if (!name) return;
+  const e = EDIT[i] = EDIT[i] || {}, v = CAST.sheets[slug(name)];
+  (e.refs = e.refs || []).push({name, image: `/cast/${slug(name)}.png?v=${v}`});
+  renderPage(i);
+}
+function editRefDrop(i, k){ EDIT[i].refs.splice(k, 1); renderPage(i); }
+function editRefUpload(i){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const label = (prompt('What (or who) is in this picture? e.g. “el perro Max”, “la abuela Rosa”') || '').trim();
+    if (!label) return;
+    const fd = new FormData(); fd.append('file', f); fd.append('label', label);
+    try {
+      const r = await fetch(`/api/projects/${CUR.id}/edit-refs/upload`, {method:'POST', body: fd});
+      const j = await r.json(); if (!r.ok) throw new Error(j.detail || 'Upload failed');
+      const e = EDIT[i] = EDIT[i] || {}; (e.refs = e.refs || []).push(j); renderPage(i);
+    } catch(err){ alert(err.message) }
+  };
+  inp.click();
+}
+async function editPic(i){
+  const e = EDIT[i] || {}, text = (e.text||'').trim();
+  if (!text) { alert('Write what to change first.'); return; }
+  try { await api(`/api/projects/${CUR.id}/slides/${i}/edit`, {method:'POST', body: JSON.stringify({instruction: text, count: e.n || (CUR.painter==='openai'?1:3),
+          refs: (e.refs||[]).map(r => r.name ? {name: r.name} : {file: r.file, label: r.label})})});
+        await refresh(); } catch(err){ alert(err.message) }
 }
 function pageHtml(s, i){
   const label = s.kind==='cover' ? 'Cover' : 'Page '+i;
@@ -456,8 +640,12 @@ function pageHtml(s, i){
     <div class="body">
       ${s.kind==='cover' ? `<div class="hint">Narrated title:</div>` : ''}
       <textarea rows="${s.kind==='cover'?1:4}" onchange="editSlide(${i},'text',this.value)">${esc(s.text)}</textarea>
-      <details><summary>Picture prompt</summary><textarea rows="6" style="margin-top:6px" onchange="editSlide(${i},'prompt',this.value)">${esc(s.prompt)}</textarea></details>
-      ${s.painted_prompt ? `<details><summary>What the picture model got</summary><div class="hint" style="white-space:pre-wrap;margin-top:6px;font-size:12px">${esc(s.painted_prompt)}</div></details>` : ''}
+      <details data-k="prompt-${i}" ${OPEN.has('prompt-'+i)?'open':''} ontoggle="detToggle(this)"><summary>✏️ Picture prompt</summary><textarea rows="6" style="margin-top:6px" onchange="editSlide(${i},'prompt',this.value)">${esc(s.prompt)}</textarea>
+        <div class="hint">Edit and click outside the box: the picture is marked for repaint.</div>
+        <div id="anim-${i}">${animalsHtml(i)}</div></details>
+      ${s.image ? `<details data-k="edit-${i}" ${OPEN.has('edit-'+i)?'open':''} ontoggle="detToggle(this)"><summary>🪄 Edit this picture</summary>${editHtml(s, i)}</details>` : ''}
+      <details data-k="refs-${i}" ${OPEN.has('refs-'+i)?'open':''} ontoggle="detToggle(this)"><summary>🧩 Reference pictures${s.ref_edit?' <span class="pill">edited</span>':''}</summary><div id="refs-${i}">${refsHtml(i)}</div></details>
+      ${s.painted_prompt ? `<details data-k="got-${i}" ${OPEN.has('got-'+i)?'open':''} ontoggle="detToggle(this)"><summary>What the picture model got</summary><div class="hint" style="white-space:pre-wrap;margin-top:6px;font-size:12px">${esc(s.painted_prompt)}</div></details>` : ''}
       <div class="acts">
         <button class="btn small" ${busy()?'disabled':''} onclick="act('image',${i})">🎨 ${s.image?'New picture':'Paint'}</button>
         <button class="btn small" ${busy()?'disabled':''} onclick="act('audio',${i})">🔊 ${s.audio?'Re-narrate':'Narrate'}</button>
@@ -821,8 +1009,8 @@ async function saveSettings(){
 }
 async function editSlide(i, key, val){
   const slides = CUR.slides.map(() => ({})); slides[i][key] = val;
-  CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({slides})}), job: CUR.job};
-  render();
+  gotSlide(i, await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({slides})}));
+  if (key === 'prompt' && OPEN.has('prompt-'+i)) loadRefs(i);
 }
 async function act(kind, i){
   const url = i===undefined ? `/api/projects/${CUR.id}/${kind}` : `/api/projects/${CUR.id}/slides/${i}/${kind}`;
