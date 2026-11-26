@@ -148,8 +148,16 @@ def _scene_order(groups: list, scene: str) -> list:
     return sorted(groups, key=first)
 
 
+_REF_LOCK = threading.Lock()
+
+
 def _creature_ref(proj: dict, label: str, scene: str) -> Path:
     """One reference picture per story animal (cached in the project), painted alone on white."""
+    with _REF_LOCK:
+        return _creature_ref_locked(proj, label, scene)
+
+
+def _creature_ref_locked(proj: dict, label: str, scene: str) -> Path:
     word = label.split()[-1]
     winged = bool(re.search(PF.WINGED_RE, C.P._norm(scene))) and C.P._norm(word) not in PF.WINGED_KINDS
     w = C.P._norm(word)
@@ -292,6 +300,57 @@ class _Painter(threading.Thread):
             self.error = e
 
 
+OPENAI_AT_ONCE = 3     # pictures OpenAI paints side by side in a batch repaint
+
+
+def _repaint_many(pid: str, proj: dict, pages: list[int]) -> None:
+    """Repaint a chosen set of pages with new seeds. OpenAI pictures go a few at a time (they're painted remotely);
+    local ones one by one (one model on this Mac)."""
+    pages = [i for i in dict.fromkeys(pages) if 0 <= i < len(proj["slides"])]
+    total, done = len(pages), [0]
+
+    def show():
+        _status(pid, state="running", stage="images", done=done[0], total=total,
+                message=f"Repainting {total} picture{'s' if total != 1 else ''} — {done[0]} done")
+
+    show()
+    if proj.get("painter") == "openai" and OI.available():
+        todo = list(pages)
+        errors: list[Exception] = []
+        lock = threading.Lock()
+
+        def worker():
+            while True:
+                with lock:
+                    if not todo or errors or pid in STOP:
+                        return
+                    i = todo.pop(0)
+                try:
+                    _isolated(proj, lambda p, i=i: _do_image(p, i, new_seed=True))
+                except Exception as e:
+                    errors.append(e)
+                    return
+                with lock:
+                    done[0] += 1
+                    show()
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(OPENAI_AT_ONCE, total))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        _check(pid)
+        if errors:
+            raise errors[0]
+    else:
+        for i in pages:
+            _check(pid)
+            _do_image(proj, i, new_seed=True)
+            done[0] += 1
+            PR.save(proj)
+            show()
+    proj["video_stale"] = True
+
+
 def _run_job(pid: str, action: str, args: dict) -> None:
     proj = PR.load(pid)
     n = len(proj["slides"])
@@ -338,6 +397,14 @@ def _run_job(pid: str, action: str, args: dict) -> None:
         _check(pid)
         _status(pid, state="running", stage="video", done=0, total=n + 1, message="Building video…")
         _do_video(proj)
+    elif action == "images":
+        _repaint_many(pid, proj, args["pages"])
+        if args.get("rebuild_video") and all(sl.get("image") for sl in proj["slides"]):
+            _check(pid)
+            _compose_missing(proj)
+            _check(pid)
+            _status(pid, state="running", stage="video", done=0, total=n + 1, message="Building video…")
+            _do_video(proj)
     elif action == "image":
         i = args["i"]
         _status(pid, state="running", stage="images", done=0, total=1, message=f"Repainting page {i}")
@@ -598,6 +665,15 @@ def regen_image(pid: str, i: int, data: dict | None = None):
     if not 0 <= i < len(_get(pid)["slides"]):
         raise HTTPException(404)
     return _enqueue(pid, "image", i=i, new_seed=(data or {}).get("new_seed", True))
+
+
+@app.post("/api/projects/{pid}/repaint")
+def repaint_many(pid: str, data: dict):
+    n = len(_get(pid)["slides"])
+    pages = sorted({int(i) for i in (data.get("pages") or []) if 0 <= int(i) < n})
+    if not pages:
+        raise HTTPException(400, "Choose at least one picture.")
+    return _enqueue(pid, "images", pages=pages, rebuild_video=bool(data.get("rebuild_video")))
 
 
 @app.post("/api/projects/{pid}/slides/{i}/audio")

@@ -61,7 +61,13 @@ textarea{resize:vertical}
 .portrait .page .pic{aspect-ratio:9/15.75}
 .page .pic img{width:100%;height:100%;object-fit:cover;display:block}
 .page .num{position:absolute;top:10px;left:10px;background:var(--accent);color:#fff;font:15px Luckiest,sans-serif;padding:5px 12px 2px;border-radius:999px;border:3px solid #fff}
-.page .stale{position:absolute;top:8px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px}
+.page .sel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:3px solid #fff;background:rgba(0,0,0,.35);
+  color:#fff;font-weight:800;font-size:16px;display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.page .sel.on{background:var(--accent)}
+.page.picked{outline:4px solid var(--accent);outline-offset:-4px}
+.selbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:14px}
+.selbar a{cursor:pointer}
+.page .stale{position:absolute;top:44px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px}
 .page .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
 .page textarea{font-size:14px}
 .page details summary{cursor:pointer;color:var(--muted);font-size:13px}
@@ -322,6 +328,7 @@ function render(){
     ${musicHtml(p)}
     ${castHtml(p)}
     <h3 style="margin:26px 0 12px">Pages</h3>
+    <div class="selbar" id="selbar">${selBarHtml()}</div>
     <div class="grid ${p.orientation}">${p.slides.map(pageHtml).join('')}</div>`;
   fillVoices('p-voice', p.lang, p.voice);
 }
@@ -334,10 +341,46 @@ function statusHtml(j){
   return `<div class="status"><span class="spin"></span>${esc(j.message||'Working…')}<span class="bar"><i style="width:${pct}%"></i></span>
     <button class="btn small" style="margin-left:auto" ${j.stopping?'disabled':''} onclick="stopJob()" title="Pause after the current page — finished pages are kept">⏸ ${j.stopping?'Pausing…':'Pause'}</button></div>`;
 }
+let SEL = {id: null, pages: new Set()};
+function selSet(){ if (!CUR || SEL.id !== CUR.id) SEL = {id: CUR && CUR.id, pages: new Set()}; return SEL.pages }
+function selBarHtml(){
+  const n = selSet().size, oa = CUR.painter === 'openai';
+  const links = `Select: <a onclick="selPages('all')">all</a> · <a onclick="selPages('stale')">needs repaint</a> · <a onclick="selPages('none')">none</a>`;
+  if (!n) return `<span class="hint">Tick the ○ on pictures to repaint several at once.</span><span class="hint">${links}</span>`;
+  return `<b>${n} picture${n>1?'s':''} selected</b>
+    <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint ${n} picture${n>1?'s':''}</button>
+    <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="sel-video" ${SEL.video!==false?'checked':''} onchange="SEL.video=this.checked"> Rebuild the video after</label>
+    <span class="hint">${oa ? `≈ $${(n*0.07).toFixed(2)} USD on OpenAI, ~${Math.max(1, Math.ceil(n/3*0.6))} min` : `~${n} min on this Mac`}</span>
+    <span class="hint">${links}</span>`;
+}
+function refreshSel(){
+  const bar = $('#selbar'); if (bar) bar.innerHTML = selBarHtml();
+  document.querySelectorAll('.page[data-i]').forEach(el => {
+    const on = selSet().has(+el.dataset.i);
+    el.classList.toggle('picked', on);
+    const b = el.querySelector('.sel'); if (b) { b.classList.toggle('on', on); b.textContent = on ? '✓' : '' }
+  });
+}
+function toggleSel(i){ const s = selSet(); s.has(i) ? s.delete(i) : s.add(i); refreshSel() }
+function selPages(which){
+  const s = selSet(); s.clear();
+  CUR.slides.forEach((sl, i) => { if (which==='all' || (which==='stale' && (sl.image_stale || !sl.image))) s.add(i) });
+  refreshSel();
+}
+async function repaintSel(){
+  const pages = [...selSet()].sort((a,b)=>a-b);
+  if (!pages.length) return;
+  try {
+    await api(`/api/projects/${CUR.id}/repaint`, {method:'POST', body: JSON.stringify({pages, rebuild_video: SEL.video!==false})});
+    selSet().clear(); await refresh();
+  } catch(e){ alert(e.message) }
+}
 function pageHtml(s, i){
   const label = s.kind==='cover' ? 'Cover' : 'Page '+i;
-  return `<div class="card page">
+  const on = selSet().has(i);
+  return `<div class="card page ${on?'picked':''}" data-i="${i}">
     <div class="pic">${s.image?`<img src="${file(s.image)}" loading="lazy">`:'<span>No picture yet</span>'}
+      <span class="sel ${on?'on':''}" title="Select for a batch repaint" onclick="toggleSel(${i})">${on?'✓':''}</span>
       <span class="num">${label}</span>${s.image_stale?'<span class="stale">needs repaint</span>':''}
       ${s.image && s.refs && s.refs.length ? `<span class="refs">🧩 ${s.refs.length} sheet${s.refs.length>1?'s':''}</span>` : ''}
       ${s.cast && s.cast.length > ((CUR&&CUR.painter==='openai')?6:4) ? `<span class="crowd" title="More than ${(CUR&&CUR.painter==='openai')?6:4} characters: details may mix between them. Add an [Imagen: …] line with fewer characters.">⚠ ${s.cast.length} characters</span>` : ''}</div>
