@@ -89,11 +89,13 @@ def _do_audio(proj: dict, i: int, new_seed: bool = False) -> None:
         s["voice_seed"] = random.randint(1, 10_000_000)
 
 
-def _do_image(proj: dict, i: int, new_seed: bool = False) -> None:
+def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = False) -> None:
+    """Paint page i. as_option: add the picture to the page's options instead of replacing its picture
+    (the current picture stays until the user picks another one)."""
     s = proj["slides"][i]
-    if new_seed:
+    if new_seed or as_option:
         s["seed"] = random.randint(1000, 999999)
-    rel = _versioned(f"img/s{i:02d}.png")
+    rel = _versioned(f"img/s{i:02d}{'_opt' if as_option else ''}.png")
     prompt, refs = s["prompt"], []
     names: list[str] = []
     chars = PR.characters(proj)
@@ -131,6 +133,14 @@ def _do_image(proj: dict, i: int, new_seed: bool = False) -> None:
                                        orientation=proj["orientation"], refs=refs)
     s["refs"] = names
     s["painted_prompt"] = prompt   # what the model actually got (for checking)
+    if as_option:
+        opts = s.setdefault("options", [])
+        if s.get("image") and s["image"] not in opts:
+            opts.insert(0, s["image"])         # the current picture is option 1
+        opts.append(rel)
+        if not s.get("image"):
+            s["image"], s["image_stale"] = rel, False
+        return
     _replace(proj, i, "image", rel)
     s["image_stale"] = False
 
@@ -199,7 +209,7 @@ def _creature_ref_locked(proj: dict, label: str, scene: str) -> Path:
 def _replace(proj: dict, i: int, key: str, rel: str) -> None:
     old = proj["slides"][i].get(key)
     proj["slides"][i][key] = rel
-    if old and old != rel:
+    if old and old != rel and old not in proj["slides"][i].get("options", []):   # options are kept until cleared
         (PR.path(proj["id"]) / old).unlink(missing_ok=True)
 
 
@@ -405,6 +415,17 @@ def _run_job(pid: str, action: str, args: dict) -> None:
             _check(pid)
             _status(pid, state="running", stage="video", done=0, total=n + 1, message="Building video…")
             _do_video(proj)
+    elif action == "options":
+        pages, count = args["pages"], args["count"]
+        total, done = len(pages) * count, 0
+        for i in pages:
+            for k in range(count):
+                _check(pid)
+                _status(pid, state="running", stage="images", done=done, total=total,
+                        message=f"Painting options — page {i}, option {k + 1} of {count} ({done} of {total} done)")
+                _do_image(proj, i, as_option=True)
+                PR.save(proj)
+                done += 1
     elif action == "image":
         i = args["i"]
         _status(pid, state="running", stage="images", done=0, total=1, message=f"Repainting page {i}")
@@ -674,6 +695,57 @@ def repaint_many(pid: str, data: dict):
     if not pages:
         raise HTTPException(400, "Choose at least one picture.")
     return _enqueue(pid, "images", pages=pages, rebuild_video=bool(data.get("rebuild_video")))
+
+
+MAX_OPTIONS = 10
+
+
+@app.post("/api/projects/{pid}/options")
+def paint_options(pid: str, data: dict):
+    proj = _get(pid)
+    n = len(proj["slides"])
+    pages = sorted({int(i) for i in (data.get("pages") or []) if 0 <= int(i) < n})
+    count = max(1, min(MAX_OPTIONS, int(data.get("count") or 5)))
+    if not pages:
+        raise HTTPException(400, "Choose at least one picture.")
+    return _enqueue(pid, "options", pages=pages, count=count)
+
+
+def _idle(pid: str) -> None:
+    if (JOBS.get(pid) or {}).get("state") in ("queued", "running"):
+        raise HTTPException(409, "Wait until the story's current job finishes (or pause it), then choose.")
+
+
+@app.post("/api/projects/{pid}/slides/{i}/choose")
+def choose_option(pid: str, i: int, data: dict):
+    _idle(pid)
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    s = proj["slides"][i]
+    f = data.get("file")
+    if f not in s.get("options", []):
+        raise HTTPException(400, "That picture isn't one of this page's options.")
+    if s.get("image") != f:
+        s["image"], s["image_stale"] = f, False
+        proj["video_stale"] = True
+        PR.save(proj)
+    return proj
+
+
+@app.post("/api/projects/{pid}/slides/{i}/options/clear")
+def clear_options(pid: str, i: int):
+    """Keep the chosen picture, delete the other options."""
+    _idle(pid)
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    s = proj["slides"][i]
+    for f in s.pop("options", []):
+        if f != s.get("image"):
+            (PR.path(pid) / f).unlink(missing_ok=True)
+    PR.save(proj)
+    return proj
 
 
 @app.post("/api/projects/{pid}/slides/{i}/audio")

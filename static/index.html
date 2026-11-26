@@ -65,6 +65,13 @@ textarea{resize:vertical}
   color:#fff;font-weight:800;font-size:16px;display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .page .sel.on{background:var(--accent)}
 .page.picked{outline:4px solid var(--accent);outline-offset:-4px}
+.opts{display:flex;gap:6px;overflow-x:auto;padding:8px 10px 2px}
+.opts img{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:7px;border:3px solid transparent;cursor:pointer;flex:none;opacity:.85}
+.portrait .opts img{width:48px;aspect-ratio:9/16}
+.opts img:hover{opacity:1}
+.opts img.on{border-color:var(--accent);opacity:1}
+.optsbar{display:flex;gap:8px;align-items:center;padding:2px 10px 0;font-size:12px;color:var(--muted)}
+.optsbar a{cursor:pointer}
 .selbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;font-size:14px}
 .selbar a{cursor:pointer}
 .page .stale{position:absolute;top:44px;right:8px;background:var(--warn);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px}
@@ -347,8 +354,14 @@ function selBarHtml(){
   const n = selSet().size, oa = CUR.painter === 'openai';
   const links = `Select: <a onclick="selPages('all')">all</a> · <a onclick="selPages('stale')">needs repaint</a> · <a onclick="selPages('none')">none</a>`;
   if (!n) return `<span class="hint">Tick the ○ on pictures to repaint several at once.</span><span class="hint">${links}</span>`;
+  const optN = SEL.optN || 5, hrs = n * optN / 60;
+  const opts = oa ? '' : `<span style="display:flex;gap:6px;align-items:center">
+      <button class="btn small" ${busy()?'disabled':''} onclick="optionsSel()" title="Paints extra versions of each selected page and keeps the current picture, so you can choose the best one later">🎲 Make</button>
+      <input type="number" min="2" max="10" value="${optN}" style="width:56px;padding:4px 6px" onchange="SEL.optN=Math.max(2,Math.min(10,+this.value||5));refreshSel()">
+      <span>options of each</span>
+      <span class="hint">(${n*optN} pictures, ~${hrs < 1 ? Math.max(1, Math.round(hrs*60))+' min' : hrs.toFixed(1)+' h'} — fine overnight)</span></span>`;
   return `<b>${n} picture${n>1?'s':''} selected</b>
-    <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint ${n} picture${n>1?'s':''}</button>
+    <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint ${n} picture${n>1?'s':''}</button>${opts}
     <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="sel-video" ${SEL.video!==false?'checked':''} onchange="SEL.video=this.checked"> Rebuild the video after</label>
     <span class="hint">${oa ? `≈ $${(n*0.07).toFixed(2)} USD on OpenAI, ~${Math.max(1, Math.ceil(n/3*0.6))} min` : `~${n} min on this Mac`}</span>
     <span class="hint">${links}</span>`;
@@ -367,6 +380,30 @@ function selPages(which){
   CUR.slides.forEach((sl, i) => { if (which==='all' || (which==='stale' && (sl.image_stale || !sl.image))) s.add(i) });
   refreshSel();
 }
+async function optionsSel(){
+  const pages = [...selSet()].sort((a,b)=>a-b), count = SEL.optN || 5;
+  if (!pages.length) return;
+  if (!confirm(`Paint ${count} options for each of ${pages.length} page${pages.length>1?'s':''} (${pages.length*count} pictures)? The current pictures stay until you choose another.`)) return;
+  try { await api(`/api/projects/${CUR.id}/options`, {method:'POST', body: JSON.stringify({pages, count})});
+        selSet().clear(); await refresh(); } catch(e){ alert(e.message) }
+}
+async function chooseOpt(i, f){
+  if (busy()) { alert('Wait until the current job finishes (or pause it), then choose.'); return; }
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/choose`, {method:'POST', body: JSON.stringify({file: f})}), job: CUR.job}; render(); }
+  catch(e){ alert(e.message) }
+}
+async function clearOpts(i){
+  if (busy()) { alert('Wait until the current job finishes (or pause it).'); return; }
+  if (!confirm('Keep only the chosen picture and delete the other options for this page?')) return;
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/options/clear`, {method:'POST', body: JSON.stringify({})}), job: CUR.job}; render(); }
+  catch(e){ alert(e.message) }
+}
+function optsHtml(s, i){
+  const o = s.options || [];
+  if (o.length < 2) return '';
+  return `<div class="opts">${o.map((f, k) => `<img src="${file(f)}" loading="lazy" class="${f===s.image?'on':''}" title="Option ${k+1}${f===s.image?' (chosen)':' — click to use this one'}" onclick="chooseOpt(${i}, '${f}')">`).join('')}</div>
+    <div class="optsbar">${o.indexOf(s.image)+1 || '–'} of ${o.length} options chosen · <a onclick="clearOpts(${i})">keep only this one</a></div>`;
+}
 async function repaintSel(){
   const pages = [...selSet()].sort((a,b)=>a-b);
   if (!pages.length) return;
@@ -384,6 +421,7 @@ function pageHtml(s, i){
       <span class="num">${label}</span>${s.image_stale?'<span class="stale">needs repaint</span>':''}
       ${s.image && s.refs && s.refs.length ? `<span class="refs">🧩 ${s.refs.length} sheet${s.refs.length>1?'s':''}</span>` : ''}
       ${s.cast && s.cast.length > ((CUR&&CUR.painter==='openai')?6:4) ? `<span class="crowd" title="More than ${(CUR&&CUR.painter==='openai')?6:4} characters: details may mix between them. Add an [Imagen: …] line with fewer characters.">⚠ ${s.cast.length} characters</span>` : ''}</div>
+    ${optsHtml(s, i)}
     <div class="body">
       ${s.kind==='cover' ? `<div class="hint">Narrated title:</div>` : ''}
       <textarea rows="${s.kind==='cover'?1:4}" onchange="editSlide(${i},'text',this.value)">${esc(s.text)}</textarea>
