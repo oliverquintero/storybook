@@ -169,7 +169,22 @@ def _creature_ref(proj: dict, label: str, scene: str) -> Path:
                   f"Pixar-style 3D animated movie render, realistic volume, soft studio lighting, detailed textures. {what}, full body, three-quarter view, "
                   f"the only creature in the picture, centered on a plain white background. Natural {'scaly skin' if scaly else 'fur'} on the whole body, "
                   f"no clothes or accessories.")
-        images.generate(prompt, path, seed=4242, orientation="landscape")
+        if proj.get("painter") == "openai" and OI.available():
+            # Same painter as the pages: same look, and it honours "pequeño" (a local "dragón de verdad" came out
+            # as a big toothy beast for a little crying dragon). Also keeps the local model out of memory.
+            small = bool(re.search(r"\b(pequen\w*|little|small)\s+" + w, t))
+            what = (f"Un {'pequeño ' if small else ''}{word} {'tierno y simpático, ' if small else ''}"
+                    f"de cabeza redonda y ojos grandes y expresivos" if es and not baby else
+                    f"A {'little, cute and friendly ' if small else ''}{word} with a round head and big expressive eyes"
+                    if not baby else what)
+            prompt = (f"Ilustración 3D estilo película animada para niños, colores vivos. {what}, de cuerpo entero, visto de tres "
+                      f"cuartos, el único ser en la imagen, centrado sobre un fondo blanco liso. Sin ropa ni accesorios." if es else
+                      f"3D animated kids' movie illustration, vivid colors. {what}, full body, three-quarter view, the only "
+                      f"creature in the picture, centered on a plain white background. No clothes or accessories.")
+            res = OI.generate(prompt, path, orientation="landscape")
+            proj["openai_usd"] = round(proj.get("openai_usd", 0) + res["usd"], 4)
+        else:
+            images.generate(prompt, path, seed=4242, orientation="landscape")
     return path
 
 
@@ -233,17 +248,82 @@ def _music_args(proj: dict) -> dict:
     return {"music": None}
 
 
+_SAVE = threading.Lock()
+
+
+def _merge(proj: dict, before: dict, after: dict) -> None:
+    """Copy into proj only what one worker changed (its keys), so two workers on one story don't undo each other."""
+    for k, v in after.items():
+        if k != "slides" and before.get(k) != v:
+            proj[k] = v
+    for i, (b, a) in enumerate(zip(before["slides"], after["slides"])):
+        for k, v in a.items():
+            if b.get(k) != v:
+                proj["slides"][i][k] = v
+
+
+def _isolated(proj: dict, work) -> None:
+    """Run work(copy) on a private copy of the story, then merge its changes back and save."""
+    with _SAVE:
+        before = json.loads(json.dumps(proj))
+    after = json.loads(json.dumps(before))
+    work(after)
+    with _SAVE:
+        _merge(proj, before, after)
+        PR.save(proj)
+
+
+class _Painter(threading.Thread):
+    """OpenAI pictures while this Mac records the narration: the two don't share anything but the story file."""
+
+    def __init__(self, pid: str, proj: dict):
+        super().__init__(daemon=True)
+        self.pid, self.proj, self.error = pid, proj, None
+        self.todo = [i for i, s in enumerate(proj["slides"]) if not s.get("image") or s.get("image_stale")]
+        self.done = 0
+
+    def run(self):
+        try:
+            for i in self.todo:
+                _check(self.pid)
+                _isolated(self.proj, lambda p, i=i: _do_image(p, i))
+                self.done += 1
+        except Exception as e:      # Stopped included: the voice loop sees STOP itself
+            self.error = e
+
+
 def _run_job(pid: str, action: str, args: dict) -> None:
     proj = PR.load(pid)
     n = len(proj["slides"])
     if action in ("generate", "audio_all"):
+        painter = None
+        if action == "generate" and proj.get("painter") == "openai" and OI.available():
+            painter = _Painter(pid, proj)
+            painter.start()
+
+        def pics() -> str:
+            return f" · pictures {painter.done} of {len(painter.todo)}" if painter and painter.todo else ""
         todo = [i for i, s in enumerate(proj["slides"]) if not s.get("audio") or s.get("audio_stale")]
-        for k, i in enumerate(todo, 1):
-            _check(pid)
-            _status(pid, state="running", stage="voice", done=k - 1, total=len(todo),
-                    message=f"Narrating page {k} of {len(todo)}")
-            _do_audio(proj, i)
-            PR.save(proj)
+        try:
+            for k, i in enumerate(todo, 1):
+                _check(pid)
+                _status(pid, state="running", stage="voice", done=k - 1, total=len(todo),
+                        message=f"Narrating page {k} of {len(todo)}{pics()}")
+                if painter:
+                    _isolated(proj, lambda p, i=i: _do_audio(p, i))
+                else:
+                    _do_audio(proj, i)
+                    PR.save(proj)
+        finally:
+            if painter and painter.is_alive() and pid in STOP:
+                painter.join()
+        if painter:
+            while painter.is_alive():
+                _status(pid, state="running", stage="images", done=painter.done, total=len(painter.todo),
+                        message=f"Painting picture {painter.done + 1} of {len(painter.todo)} (OpenAI)")
+                painter.join(timeout=2)
+            if painter.error:
+                raise painter.error
     if action == "generate":
         voice.unload()    # free the recorded-voice engine before the picture model loads
         todo = [i for i, s in enumerate(proj["slides"]) if not s.get("image") or s.get("image_stale")]
