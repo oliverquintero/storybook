@@ -95,26 +95,46 @@ def _sheet(path: Path) -> Image.Image:
     return im
 
 
-def _lineup(paths: list[Path]) -> Image.Image:
-    """Several sheets side by side on white, same height (for when there are more characters than slots)."""
+def _lineup(paths: list[Path], scales: list | None = None) -> Image.Image:
+    """Several sheets side by side on white, feet on one line, each as tall as its character is (scales: height ÷ the
+    tallest in the picture; None = full height) — for when there are more characters than slots."""
     h = 900
     figs = []
-    for p in paths:
+    for k, p in enumerate(paths):
         im = _sheet(p)
-        figs.append(im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS))
+        fh = max(1, round(h * ((scales[k] if scales and scales[k] else 1.0))))
+        figs.append(im.resize((max(1, round(im.width * fh / im.height)), fh), Image.LANCZOS))
     gap = 60
     out = Image.new("RGB", (sum(f.width for f in figs) + gap * (len(figs) + 1), h + 2 * gap), "white")
     x = gap
     for f in figs:
-        out.paste(f, (x, gap))
+        out.paste(f, (x, gap + h - f.height))
         x += f.width + gap
     return out
 
 
-def _small_refs(refs: list, tmp: Path) -> list[str]:
+def _to_scale(im: Image.Image, scale: float | None) -> Image.Image:
+    """A smaller character stands smaller in its reference: white space above it, feet at the bottom. The picture model
+    copies sizes from the references far more than it follows "3 years old" or "his head reaches her shoulder"."""
+    if not scale or scale >= 0.97:
+        return im
+    H = round(im.height / scale)
+    out = Image.new("RGB", (im.width, H), "white")
+    out.paste(im, (0, H - im.height))
+    return out
+
+
+def ref_image(r, scale=None) -> Image.Image:
+    """One reference picture: a sheet (scaled to its character's height) or a lineup of several."""
+    if isinstance(r, (list, tuple)):
+        return _lineup(r, scale if isinstance(scale, (list, tuple)) else None)
+    return _to_scale(_sheet(r), scale)
+
+
+def _small_refs(refs: list, tmp: Path, scales: list | None = None) -> list[str]:
     out = []
     for k, r in enumerate(refs[:MAX_REFS]):
-        im = _lineup(r) if isinstance(r, (list, tuple)) else _sheet(r)
+        im = ref_image(r, scales[k] if scales and k < len(scales) else None)
         im.thumbnail((REF_SIDE, REF_SIDE), Image.LANCZOS)
         p = tmp / f"ref{k}.png"
         im.save(p)
@@ -123,7 +143,7 @@ def _small_refs(refs: list, tmp: Path) -> list[str]:
 
 
 def generate(prompt: str, out_path: Path, *, seed: int, orientation: str = "landscape",
-             refs: list | None = None) -> str:
+             refs: list | None = None, scales: list | None = None) -> str:
     """Paint one picture. Returns which model painted it ("klein" or "zimage").
     Each ref is a sheet path, or a list of sheet paths combined into one lineup picture."""
     width, height = SIZES.get(orientation, SIZES["landscape"])
@@ -134,7 +154,7 @@ def generate(prompt: str, out_path: Path, *, seed: int, orientation: str = "land
             with tempfile.TemporaryDirectory(prefix="sb_refs_") as td:
                 image = model.generate_image(seed=seed, prompt=prompt, width=width, height=height,
                                              num_inference_steps=4, guidance=1.0,
-                                             image_paths=_small_refs(refs, Path(td)))
+                                             image_paths=_small_refs(refs, Path(td), scales))
             kind = "klein"
         else:
             model = _load("zimage")

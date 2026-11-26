@@ -66,6 +66,18 @@ textarea{resize:vertical}
 .page .sel.on{background:var(--accent)}
 .page.picked{outline:4px solid var(--accent);outline-offset:-4px}
 .opts{display:flex;gap:6px;overflow-x:auto;padding:8px 10px 2px}
+.opts .v{position:relative;flex:none}
+.opts .v .del{position:absolute;top:1px;right:5px;color:#fff;font:900 19px/1 system-ui,sans-serif;cursor:pointer;
+  -webkit-text-stroke:1.6px #000;paint-order:stroke fill;text-shadow:0 0 2px #000}
+.opts .v .del:hover{transform:scale(1.2)}
+#jobs{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}
+#jobs .job{background:#fff;border:3px solid var(--accent);border-radius:16px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:13px}
+#jobs .job.err{border-color:var(--err)} #jobs .job.ok{border-color:#58c468}
+#jobs .t{font-weight:800;cursor:pointer;display:flex;gap:8px;align-items:center}
+#jobs .t .x{margin-left:auto;cursor:pointer;color:var(--muted);font-weight:900}
+#jobs .m{margin:4px 0 6px;color:var(--ink,#333)}
+#jobs .row2{display:flex;gap:8px;align-items:center}
+#jobs .bar{max-width:none}
 .opts img{width:84px;aspect-ratio:16/9;object-fit:cover;border-radius:7px;border:3px solid transparent;cursor:pointer;flex:none;opacity:.85}
 .portrait .opts img{width:48px;aspect-ratio:9/16}
 .opts img:hover{opacity:1}
@@ -348,22 +360,45 @@ function statusHtml(j){
   return `<div class="status"><span class="spin"></span>${esc(j.message||'Working…')}<span class="bar"><i style="width:${pct}%"></i></span>
     <button class="btn small" style="margin-left:auto" ${j.stopping?'disabled':''} onclick="stopJob()" title="Pause after the current page — finished pages are kept">⏸ ${j.stopping?'Pausing…':'Pause'}</button></div>`;
 }
+let JOBS_HIDE = new Set();
+async function pollJobs(){
+  let list = [];
+  try { list = await api('/api/jobs'); } catch { return }
+  let box = $('#jobs');
+  if (!box) { box = document.createElement('div'); box.id = 'jobs'; document.body.appendChild(box); }
+  box.innerHTML = list.filter(j => !JOBS_HIDE.has(j.pid + j.ts)).map(j => {
+    const pct = j.total ? Math.round(100 * j.done / j.total) : 0;
+    const live = j.state === 'running' || j.state === 'queued';
+    const icon = j.state === 'error' ? '⚠️' : j.state === 'done' ? '✅' : j.state === 'stopped' ? '⏸' : '<span class="spin"></span>';
+    return `<div class="job ${j.state==='error'?'err':j.state==='done'?'ok':''}">
+      <div class="t" onclick="openProject('${j.pid}')">${icon} ${esc(j.title)}
+        ${live ? '' : `<span class="x" title="Hide" onclick="event.stopPropagation();JOBS_HIDE.add('${j.pid}'+${j.ts});pollJobs()">✕</span>`}</div>
+      <div class="m">${esc(j.state==='done' ? 'Finished' : j.message || 'Working…')}</div>
+      ${live ? `<div class="row2"><span class="bar"><i style="width:${pct}%"></i></span><span>${j.total ? `${j.done}/${j.total} · ${pct}%` : ''}</span>
+        <button class="btn small" ${j.stopping?'disabled':''} onclick="stopJobId('${j.pid}')">⏸ ${j.stopping?'Pausing…':'Pause'}</button></div>` : ''}
+    </div>`;
+  }).join('');
+}
+async function stopJobId(pid){
+  try { await api(`/api/projects/${pid}/stop`, {method:'POST', body: JSON.stringify({})}); pollJobs(); if (CUR && CUR.id===pid) refresh(); } catch(e){ alert(e.message) }
+}
+setInterval(pollJobs, 2000); setTimeout(pollJobs, 300);
 let SEL = {id: null, pages: new Set()};
 function selSet(){ if (!CUR || SEL.id !== CUR.id) SEL = {id: CUR && CUR.id, pages: new Set()}; return SEL.pages }
 function selBarHtml(){
   const n = selSet().size, oa = CUR.painter === 'openai';
   const links = `Select: <a onclick="selPages('all')">all</a> · <a onclick="selPages('stale')">needs repaint</a> · <a onclick="selPages('none')">none</a>`;
   if (!n) return `<span class="hint">Tick the ○ on pictures to repaint several at once.</span><span class="hint">${links}</span>`;
-  const optN = SEL.optN || 5, hrs = n * optN / 60;
-  const opts = oa ? '' : `<span style="display:flex;gap:6px;align-items:center">
-      <button class="btn small" ${busy()?'disabled':''} onclick="optionsSel()" title="Paints extra versions of each selected page and keeps the current picture, so you can choose the best one later">🎲 Make</button>
-      <input type="number" min="2" max="10" value="${optN}" style="width:56px;padding:4px 6px" onchange="SEL.optN=Math.max(2,Math.min(10,+this.value||5));refreshSel()">
-      <span>options of each</span>
-      <span class="hint">(${n*optN} pictures, ~${hrs < 1 ? Math.max(1, Math.round(hrs*60))+' min' : hrs.toFixed(1)+' h'} — fine overnight)</span></span>`;
+  const k = SEL.optN || 1, pics = n * k, hrs = oa ? pics / 3 * 0.6 / 60 : pics / 60;
+  const when = hrs < 1 ? `~${Math.max(1, Math.round(hrs*60))} min` : `~${hrs.toFixed(1)} h`;
   return `<b>${n} picture${n>1?'s':''} selected</b>
-    <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint ${n} picture${n>1?'s':''}</button>${opts}
-    <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="sel-video" ${SEL.video!==false?'checked':''} onchange="SEL.video=this.checked"> Rebuild the video after</label>
-    <span class="hint">${oa ? `≈ $${(n*0.07).toFixed(2)} USD on OpenAI, ~${Math.max(1, Math.ceil(n/3*0.6))} min` : `~${n} min on this Mac`}</span>
+    <span style="display:flex;gap:6px;align-items:center">
+      <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint</button>
+      <input type="number" min="1" max="10" value="${k}" style="width:56px;padding:4px 6px" onchange="SEL.optN=Math.max(1,Math.min(10,+this.value||1));refreshSel()">
+      <span>version${k>1?'s':''} of each</span></span>
+    ${k===1 ? `<label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="sel-video" ${SEL.video!==false?'checked':''} onchange="SEL.video=this.checked"> Rebuild the video after</label>` : ''}
+    <span class="hint">${pics} picture${pics>1?'s':''}, ${when}${oa ? `, ≈ $${(pics*0.07).toFixed(2)} USD` : (hrs >= 1 ? ' — fine overnight' : '')} ·
+      ${k===1 ? 'the new picture replaces the current one (it stays in the history)' : 'the current pictures stay; choose the best version on each page'}</span>
     <span class="hint">${links}</span>`;
 }
 function refreshSel(){
@@ -380,20 +415,16 @@ function selPages(which){
   CUR.slides.forEach((sl, i) => { if (which==='all' || (which==='stale' && (sl.image_stale || !sl.image))) s.add(i) });
   refreshSel();
 }
-async function optionsSel(){
-  const pages = [...selSet()].sort((a,b)=>a-b), count = SEL.optN || 5;
-  if (!pages.length) return;
-  if (!confirm(`Paint ${count} options for each of ${pages.length} page${pages.length>1?'s':''} (${pages.length*count} pictures)? The current pictures stay until you choose another.`)) return;
-  try { await api(`/api/projects/${CUR.id}/options`, {method:'POST', body: JSON.stringify({pages, count})});
-        selSet().clear(); await refresh(); } catch(e){ alert(e.message) }
+async function delVersion(i, f){
+  if (!confirm('Delete this version of the picture? This can\'t be undone.')) return;
+  try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/versions/delete`, {method:'POST', body: JSON.stringify({file: f})}), job: CUR.job}; render(); }
+  catch(e){ alert(e.message) }
 }
 async function chooseOpt(i, f){
-  if (busy()) { alert('Wait until the current job finishes (or pause it), then choose.'); return; }
   try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/choose`, {method:'POST', body: JSON.stringify({file: f})}), job: CUR.job}; render(); }
   catch(e){ alert(e.message) }
 }
 async function clearOpts(i){
-  if (busy()) { alert('Wait until the current job finishes (or pause it).'); return; }
   if (!confirm('Keep only the chosen picture and delete the other options for this page?')) return;
   try { CUR = {...await api(`/api/projects/${CUR.id}/slides/${i}/options/clear`, {method:'POST', body: JSON.stringify({})}), job: CUR.job}; render(); }
   catch(e){ alert(e.message) }
@@ -401,14 +432,14 @@ async function clearOpts(i){
 function optsHtml(s, i){
   const o = s.options || [];
   if (o.length < 2) return '';
-  return `<div class="opts">${o.map((f, k) => `<img src="${file(f)}" loading="lazy" class="${f===s.image?'on':''}" title="Option ${k+1}${f===s.image?' (chosen)':' — click to use this one'}" onclick="chooseOpt(${i}, '${f}')">`).join('')}</div>
-    <div class="optsbar">${o.indexOf(s.image)+1 || '–'} of ${o.length} options chosen · <a onclick="clearOpts(${i})">keep only this one</a></div>`;
+  return `<div class="opts">${o.map((f, k) => `<span class="v"><img src="${file(f)}" loading="lazy" class="${f===s.image?'on':''}" title="Version ${k+1}${f===s.image?' (in use)':' — click to use this one'}" onclick="chooseOpt(${i}, '${f}')"><span class="del" title="Delete this version" onclick="delVersion(${i}, '${f}')">✕</span></span>`).join('')}</div>
+    <div class="optsbar">Using version ${o.indexOf(s.image)+1 || '–'} of ${o.length} · <a onclick="clearOpts(${i})">keep only this one</a></div>`;
 }
 async function repaintSel(){
   const pages = [...selSet()].sort((a,b)=>a-b);
   if (!pages.length) return;
   try {
-    await api(`/api/projects/${CUR.id}/repaint`, {method:'POST', body: JSON.stringify({pages, rebuild_video: SEL.video!==false})});
+    await api(`/api/projects/${CUR.id}/repaint`, {method:'POST', body: JSON.stringify({pages, count: SEL.optN || 1, rebuild_video: SEL.video!==false})});
     selSet().clear(); await refresh();
   } catch(e){ alert(e.message) }
 }
@@ -742,6 +773,8 @@ function renderCast(){
           ${v ? `<button class="btn small" onclick="removeSheet('${nm}')">Remove</button>` : ''}` : '<span class="hint">Name it and save first</span>'}</div></div>
       <input type="text" class="nmin" data-k="${k}" data-f="name" value="${esc(c.name)}" placeholder="Name" oninput="CAST_DIRTY=true">
       <textarea rows="4" data-k="${k}" data-f="description" placeholder="How they look: age, hair, eyes, clothes, colors…" oninput="CAST_DIRTY=true">${esc(c.description)}</textarea>
+      <label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:600">Height
+        <input type="number" min="40" max="230" data-k="${k}" data-f="height" value="${c.height||''}" placeholder="${c.height_est ? c.height_est+' (from age)' : 'cm'}" style="width:130px;padding:4px 8px" oninput="CAST_DIRTY=true"> cm</label>
       <button class="btn small" style="align-self:flex-start" onclick="delPerson(${k})">🗑 Delete character</button></div>`;
   }).join('');
   $('#main').innerHTML = `<h2 class="rainbow" style="font-size:40px">${rainbow('Characters')}</h2>

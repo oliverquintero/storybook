@@ -159,6 +159,39 @@ def _creatures(scene: str, present: list[dict]) -> list[str]:
     return out
 
 
+# Where the shorter one's head reaches on the tallest, by height ratio.
+_REACH = [(0.95, None, None), (0.90, "a los ojos", "eyes"), (0.85, "a la barbilla", "chin"), (0.78, "al hombro", "shoulder"),
+          (0.70, "al pecho", "chest"), (0.0, "a la cintura", "waist")]
+
+
+def height_line(people: list[dict], es: bool) -> str:
+    """Relative heights of the kids in the picture ("la cabeza de Hermes llega al hombro de Aitana"): ages alone don't
+    keep a 3-year-old smaller than a 7-year-old."""
+    hs = {}
+    for c in people:
+        h = C.height_cm(c)
+        if h and c["name"] not in hs:
+            hs[c["name"]] = h
+    if len(hs) < 2:
+        return ""
+    tall = max(hs, key=hs.get)
+    clauses = []
+    for name, h in sorted(hs.items(), key=lambda kv: -kv[1]):
+        if name == tall:
+            continue
+        r = h / hs[tall]
+        for limit, where_es, where_en in _REACH:
+            if r >= limit:
+                if where_es:
+                    clauses.append(f"la cabeza de {name} llega {where_es} de {tall}" if es
+                                   else f"{name}'s head reaches {tall}'s {where_en}")
+                break
+    if not clauses:
+        return ""
+    return (("Estaturas (respétalas en toda la imagen): " + "; ".join(clauses) + ".") if es
+            else ("Heights (keep them in the whole picture): " + "; ".join(clauses) + "."))
+
+
 def _and_es(xs: list[str]) -> str:
     s = xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " y " + xs[-1]
     return s[0].upper() + s[1:]
@@ -215,6 +248,9 @@ def build(prompt: str, chars: list[dict], lang: str,
             if n:
                 line = ACTION_ES[n > 1] if es else ACTION_EN[n > 1]
                 parts.append(line)
+                sizes = height_line(people, es)
+                if sizes:
+                    parts.append(sizes)
             others = _creatures(" ".join(scene), present)
             winged = bool(re.search(WINGED_RE, C.P._norm(" ".join(scene))))
             if others and n:

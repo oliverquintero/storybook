@@ -123,26 +123,39 @@ def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = Fals
             refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups]
     # scene first, short descriptions, under the models' 512-token limit
     prompt = PF.build(s["prompt"], chars, proj.get("lang", "es"), groups)
+    scales = _ref_scales(groups, chars) if groups else None
     if use_openai:
         res = OI.generate(prompt, PR.path(proj["id"]) / rel, orientation=proj["orientation"], refs=refs,
-                          quality=proj.get("openai_quality", "medium"))
+                          quality=proj.get("openai_quality", "medium"), scales=scales)
         s["painter"], s["usd"] = "openai", res["usd"]
         proj["openai_usd"] = round(proj.get("openai_usd", 0) + res["usd"], 4)
     else:
         s["painter"] = images.generate(prompt, PR.path(proj["id"]) / rel, seed=s["seed"],
-                                       orientation=proj["orientation"], refs=refs)
+                                       orientation=proj["orientation"], refs=refs, scales=scales)
     s["refs"] = names
     s["painted_prompt"] = prompt   # what the model actually got (for checking)
-    if as_option:
-        opts = s.setdefault("options", [])
-        if s.get("image") and s["image"] not in opts:
-            opts.insert(0, s["image"])         # the current picture is option 1
-        opts.append(rel)
-        if not s.get("image"):
-            s["image"], s["image_stale"] = rel, False
-        return
-    _replace(proj, i, "image", rel)
-    s["image_stale"] = False
+    hist = s.setdefault("options", [])     # every version of this page's picture, oldest first
+    if s.get("image") and s["image"] not in hist:
+        hist.insert(0, s["image"])
+    hist.append(rel)
+    if as_option and s.get("image"):
+        return                              # keep the current picture; the user picks later
+    s["image"], s["image_stale"] = rel, False
+
+
+def _ref_scales(groups: list, chars: list[dict]) -> list | None:
+    """Per reference: the character's height ÷ the tallest character in the picture (a list for a lineup), so the
+    references show a 3-year-old smaller than a 7-year-old. None where a height isn't known (animals, story creatures)."""
+    h = {C.key(c["name"]): C.height_cm(c) for c in chars}
+    heights = [h.get(C.key(n)) for names, _ in groups for n in names]
+    tall = max([x for x in heights if x], default=None)
+    if not tall or sum(1 for x in heights if x) < 2:
+        return None
+
+    def sc(n):
+        x = h.get(C.key(n))
+        return round(x / tall, 3) if x else None
+    return [[sc(n) for n in names] if len(ps) > 1 else sc(names[0]) for names, ps in groups]
 
 
 def _scene_order(groups: list, scene: str) -> list:
@@ -313,15 +326,22 @@ class _Painter(threading.Thread):
 OPENAI_AT_ONCE = 3     # pictures OpenAI paints side by side in a batch repaint
 
 
-def _repaint_many(pid: str, proj: dict, pages: list[int]) -> None:
-    """Repaint a chosen set of pages with new seeds. OpenAI pictures go a few at a time (they're painted remotely);
+def _repaint_many(pid: str, proj: dict, pages: list[int], count: int = 1) -> None:
+    """Paint `count` new versions of each chosen page (new seeds). count 1 replaces the picture; more keeps the current
+    one and adds the versions to the page's history to choose from. OpenAI pages go a few at a time (painted remotely);
     local ones one by one (one model on this Mac)."""
     pages = [i for i in dict.fromkeys(pages) if 0 <= i < len(proj["slides"])]
-    total, done = len(pages), [0]
+    total, done = len(pages) * count, [0]
+    keep = count > 1
+
+    def paint(p, i):
+        for _ in range(count):
+            _check(pid)
+            _do_image(p, i, new_seed=True, as_option=keep)
 
     def show():
         _status(pid, state="running", stage="images", done=done[0], total=total,
-                message=f"Repainting {total} picture{'s' if total != 1 else ''} — {done[0]} done")
+                message=f"Painting {total} picture{'s' if total != 1 else ''} — {done[0]} done")
 
     show()
     if proj.get("painter") == "openai" and OI.available():
@@ -336,12 +356,12 @@ def _repaint_many(pid: str, proj: dict, pages: list[int]) -> None:
                         return
                     i = todo.pop(0)
                 try:
-                    _isolated(proj, lambda p, i=i: _do_image(p, i, new_seed=True))
+                    _isolated(proj, lambda p, i=i: paint(p, i))
                 except Exception as e:
                     errors.append(e)
                     return
                 with lock:
-                    done[0] += 1
+                    done[0] += count
                     show()
         threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(OPENAI_AT_ONCE, total))]
         for t in threads:
@@ -353,11 +373,12 @@ def _repaint_many(pid: str, proj: dict, pages: list[int]) -> None:
             raise errors[0]
     else:
         for i in pages:
-            _check(pid)
-            _do_image(proj, i, new_seed=True)
-            done[0] += 1
-            PR.save(proj)
-            show()
+            for _ in range(count):
+                _check(pid)
+                _do_image(proj, i, new_seed=True, as_option=keep)
+                done[0] += 1
+                PR.save(proj)
+                show()
     proj["video_stale"] = True
 
 
@@ -408,7 +429,7 @@ def _run_job(pid: str, action: str, args: dict) -> None:
         _status(pid, state="running", stage="video", done=0, total=n + 1, message="Building video…")
         _do_video(proj)
     elif action == "images":
-        _repaint_many(pid, proj, args["pages"])
+        _repaint_many(pid, proj, args["pages"], args.get("count", 1))
         if args.get("rebuild_video") and all(sl.get("image") for sl in proj["slides"]):
             _check(pid)
             _compose_missing(proj)
@@ -479,6 +500,7 @@ def _worker() -> None:
             traceback.print_exc()
             _status(pid, state="error", message=str(e)[:600])
         finally:
+            PR.clear_overrides(pid)
             if Q.empty():
                 images.unload()   # give the ~10 GB back when nothing else is queued
                 voice.unload()
@@ -509,6 +531,22 @@ def options():
     return {"voices": voice.voice_options(), "recorded_voices": voice.cb_available(),
             "styles": list(STYLES.keys()),
             "default_characters": "", "openai": OI.status(), "openai_qualities": OI.QUALITIES}
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    """Jobs to show in the floating progress card: running or waiting, plus ones that just ended."""
+    now, out = time.time(), []
+    for pid, j in list(JOBS.items()):
+        st = j.get("state")
+        recent = now - j.get("ts", 0) < (600 if st == "error" else 20)
+        if st in ("queued", "running") or (st in ("done", "stopped", "error") and recent):
+            try:
+                title = PR.load(pid)["title"]
+            except Exception:
+                title = pid
+            out.append({"pid": pid, "title": title, **j})
+    return sorted(out, key=lambda j: (j.get("state") not in ("running",), j.get("ts", 0)))
 
 
 @app.get("/api/settings")
@@ -694,7 +732,9 @@ def repaint_many(pid: str, data: dict):
     pages = sorted({int(i) for i in (data.get("pages") or []) if 0 <= int(i) < n})
     if not pages:
         raise HTTPException(400, "Choose at least one picture.")
-    return _enqueue(pid, "images", pages=pages, rebuild_video=bool(data.get("rebuild_video")))
+    count = max(1, min(MAX_OPTIONS, int(data.get("count") or 1)))
+    return _enqueue(pid, "images", pages=pages, count=count,
+                    rebuild_video=bool(data.get("rebuild_video")) and count == 1)
 
 
 MAX_OPTIONS = 10
@@ -711,41 +751,78 @@ def paint_options(pid: str, data: dict):
     return _enqueue(pid, "options", pages=pages, count=count)
 
 
-def _idle(pid: str) -> None:
+def _edit_now_and_during_job(pid: str, fn) -> dict:
+    """Apply a small picture edit to the saved story; if a job is working on it, keep re-applying it on the job's saves."""
     if (JOBS.get(pid) or {}).get("state") in ("queued", "running"):
-        raise HTTPException(409, "Wait until the story's current job finishes (or pause it), then choose.")
+        PR.override(pid, fn)
+    proj = _get(pid)
+    fn(proj)
+    return PR.save(proj)
 
 
 @app.post("/api/projects/{pid}/slides/{i}/choose")
 def choose_option(pid: str, i: int, data: dict):
-    _idle(pid)
     proj = _get(pid)
     if not 0 <= i < len(proj["slides"]):
         raise HTTPException(404)
-    s = proj["slides"][i]
     f = data.get("file")
-    if f not in s.get("options", []):
+    if f not in proj["slides"][i].get("options", []):
         raise HTTPException(400, "That picture isn't one of this page's options.")
-    if s.get("image") != f:
-        s["image"], s["image_stale"] = f, False
-        proj["video_stale"] = True
-        PR.save(proj)
-    return proj
+
+    def use(p):
+        s = p["slides"][i]
+        if f in s.get("options", []) and s.get("image") != f:
+            s["image"], s["image_stale"] = f, False
+            p["video_stale"] = True
+    return _edit_now_and_during_job(pid, use)
+
+
+@app.post("/api/projects/{pid}/slides/{i}/versions/delete")
+def delete_version(pid: str, i: int, data: dict):
+    proj = _get(pid)
+    if not 0 <= i < len(proj["slides"]):
+        raise HTTPException(404)
+    f = data.get("file")
+    if f not in proj["slides"][i].get("options", []):
+        raise HTTPException(400, "That picture isn't in this page's history.")
+
+    def drop(p):
+        s = p["slides"][i]
+        hist = s.get("options", [])
+        if f not in hist:
+            return
+        k = hist.index(f)
+        hist.remove(f)
+        if s.get("image") == f:                # deleted the one in use: fall back to its neighbour
+            s["image"] = hist[min(k, len(hist) - 1)] if hist else None
+            if not s["image"]:
+                s["image_stale"] = True
+            p["video_stale"] = True
+        if len(hist) <= 1:
+            s.pop("options", None)
+    out = _edit_now_and_during_job(pid, drop)
+    (PR.path(pid) / f).unlink(missing_ok=True)
+    return out
 
 
 @app.post("/api/projects/{pid}/slides/{i}/options/clear")
 def clear_options(pid: str, i: int):
     """Keep the chosen picture, delete the other options."""
-    _idle(pid)
     proj = _get(pid)
     if not 0 <= i < len(proj["slides"]):
         raise HTTPException(404)
-    s = proj["slides"][i]
-    for f in s.pop("options", []):
-        if f != s.get("image"):
-            (PR.path(pid) / f).unlink(missing_ok=True)
-    PR.save(proj)
-    return proj
+    keep = proj["slides"][i].get("image")
+    gone = [f for f in proj["slides"][i].get("options", []) if f != keep]
+
+    def clear(p):
+        s = p["slides"][i]
+        s["options"] = [f for f in s.get("options", []) if f not in gone]
+        if len(s["options"]) <= 1:
+            s.pop("options", None)
+    out = _edit_now_and_during_job(pid, clear)
+    for f in gone:
+        (PR.path(pid) / f).unlink(missing_ok=True)
+    return out
 
 
 @app.post("/api/projects/{pid}/slides/{i}/audio")
@@ -931,7 +1008,10 @@ def generate_track(data: dict):
 # ---------------------------------------------------------------- global characters + sheets
 @app.get("/api/cast")
 def list_cast():
-    return {"people": C.load_people(), "sheets": C.list_all(), "klein": images.klein_available()}
+    people = C.load_people()
+    for c in people:
+        c["height_est"] = C.height_cm({"description": c["description"]})
+    return {"people": people, "sheets": C.list_all(), "klein": images.klein_available()}
 
 
 @app.put("/api/cast/people")

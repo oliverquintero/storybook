@@ -83,10 +83,10 @@ def _png(im: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def _ref_files(refs: list) -> list[tuple[str, tuple[str, bytes, str]]]:
+def _ref_files(refs: list, scales: list | None = None) -> list[tuple[str, tuple[str, bytes, str]]]:
     files = []
     for k, r in enumerate(refs[:MAX_REFS]):
-        im = images._lineup(r) if isinstance(r, (list, tuple)) else images._sheet(r)
+        im = images.ref_image(r, scales[k] if scales and k < len(scales) else None)
         im.thumbnail((1024, 1024), Image.LANCZOS)
         files.append(("image[]", (f"ref{k + 1}.png", _png(im), "image/png")))
     return files
@@ -117,7 +117,7 @@ def cost(usage: dict | None) -> float:
 
 
 def generate(prompt: str, out_path: Path, *, orientation: str = "landscape", refs: list | None = None,
-             quality: str = "medium") -> dict:
+             quality: str = "medium", scales: list | None = None) -> dict:
     """Paint one picture. Returns {"usd": cost of this call, "size": the size OpenAI painted}."""
     k = key()
     if not k:
@@ -128,7 +128,7 @@ def generate(prompt: str, out_path: Path, *, orientation: str = "landscape", ref
     for size in SIZES.get(orientation, SIZES["landscape"]):
         fields = {"model": model(), "prompt": prompt, "size": size, "quality": quality, "n": "1"}
         if refs:
-            r = httpx.post(f"{API}/images/edits", headers=headers, data=fields, files=_ref_files(refs), timeout=300)
+            r = httpx.post(f"{API}/images/edits", headers=headers, data=fields, files=_ref_files(refs, scales), timeout=300)
         else:
             r = httpx.post(f"{API}/images/generations", headers=headers, json={**fields, "n": 1}, timeout=300)
         if r.status_code == 400 and "size" in r.text.lower():

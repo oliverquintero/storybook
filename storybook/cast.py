@@ -87,7 +87,8 @@ def load_people() -> list[dict]:
         data = json.loads(PEOPLE.read_text())
     except Exception:
         return []
-    return [{"name": c["name"].strip(), "description": c["description"].strip()}
+    return [{"name": c["name"].strip(), "description": c["description"].strip(),
+             **({"height": c["height"]} if c.get("height") else {})}
             for c in data if c.get("name", "").strip() and c.get("description", "").strip()]
 
 
@@ -98,11 +99,42 @@ def save_people(people: list[dict]) -> list[dict]:
         name, desc = (c.get("name") or "").strip(" -•*\t"), (c.get("description") or "").strip()
         if name and desc and key(name) not in seen:
             seen.add(key(name))
-            clean.append({"name": name, "description": desc})
+            try:
+                h = round(float(c.get("height") or 0))
+            except (TypeError, ValueError):
+                h = 0
+            clean.append({"name": name, "description": desc, **({"height": h} if 40 <= h <= 230 else {})})
     tmp = PEOPLE.with_suffix(".tmp")
     tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2))
     tmp.replace(PEOPLE)
     return clean
+
+
+# Typical height (cm) by age, for characters whose height isn't given: the picture models ignore "3 años y medio"
+# next to "7 años", but they do follow "X's head reaches Y's shoulder".
+AGE_CM = [(1, 75), (2, 87), (3, 96), (4, 103), (5, 110), (6, 116), (7, 122), (8, 128), (9, 133), (10, 138),
+          (11, 143), (12, 149), (13, 156), (14, 162), (16, 167), (18, 168)]
+AGE_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:anos?|years?)(\s+y\s+medio|\s+and\s+a\s+half)?(?:\s*(?:de edad|old))?")
+
+
+def age(desc: str) -> float | None:
+    m = AGE_RE.search(P._norm(desc))
+    if not m:
+        return None
+    return float(m.group(1).replace(",", ".")) + (0.5 if m.group(2) else 0)
+
+
+def height_cm(c: dict) -> int | None:
+    """The character's height: the one saved with it, else estimated from the age in its description."""
+    if c.get("height"):
+        return int(c["height"])
+    a = age(c.get("description", ""))
+    if a is None or a > 18:
+        return None
+    for (a0, h0), (a1, h1) in zip(AGE_CM, AGE_CM[1:]):
+        if a <= a1:
+            return round(h0 + (h1 - h0) * max(0.0, a - a0) / (a1 - a0))
+    return AGE_CM[-1][1]
 
 
 def story_cast(proj: dict, people: list[dict] | None = None) -> list[dict]:

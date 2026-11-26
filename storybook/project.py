@@ -40,8 +40,25 @@ def load(pid: str) -> dict:
         return json.loads((path(pid) / "project.json").read_text())
 
 
+# Edits made while a job holds the story in memory (choosing or deleting a picture version). The job's next save
+# would write its stale copy over them, so every save re-applies them until the job ends.
+_OVERRIDES: dict[str, list] = {}
+
+
+def override(pid: str, fn) -> None:
+    with _lock:
+        _OVERRIDES.setdefault(pid, []).append(fn)
+
+
+def clear_overrides(pid: str) -> None:
+    with _lock:
+        _OVERRIDES.pop(pid, None)
+
+
 def save(proj: dict) -> dict:
     with _lock:
+        for fn in _OVERRIDES.get(proj["id"], []):
+            fn(proj)
         d = path(proj["id"])
         d.mkdir(parents=True, exist_ok=True)
         proj["updated"] = time.time()
