@@ -126,6 +126,7 @@ video{width:100%;max-height:70vh;border-radius:var(--radius);background:#000}
     <button class="btn" style="width:100%;margin-top:8px" onclick="showCast()">🧒 Characters</button>
     <button class="btn" style="width:100%;margin-top:8px" onclick="showVoices()">🎙️ Voices</button>
     <button class="btn" style="width:100%;margin-top:8px" onclick="showMusic()">🎵 Music</button>
+    <button class="btn" style="width:100%;margin-top:8px" onclick="showSettings()">⚙️ Settings</button>
     <div class="lib" id="lib"></div>
   </aside>
   <main id="main"></main>
@@ -140,13 +141,14 @@ video{width:100%;max-height:70vh;border-radius:var(--radius);background:#000}
     <textarea id="n-story" rows="14" placeholder="Había una vez…"></textarea>
     <details class="fmt"><summary>✏️ Want to choose each picture? Add a <b>[Imagen: …]</b> line under each page</summary>
       <div class="hint" style="margin-top:8px">Write the page's text, then on its own line what the picture shows. Only the characters named there are painted
-        — keep it to <b>4 or fewer</b> per picture (that's the most the model can keep looking right). <b>[Portada: …]</b> sets the cover. The picture lines aren't read aloud.</div>
+        — keep it to <b>4 or fewer</b> per picture with FLUX on this Mac, or up to <b>6</b> with OpenAI GPT Image (the most each can keep looking right). <b>[Portada: …]</b> sets the cover. The picture lines aren't read aloud.</div>
 <pre>[Portada: Aitana y Chiwini frente a un castillo hecho de estrellas]
 Una mañana de sol, Aitana despertó con un ruido extraño en el jardín.
 [Imagen: Aitana en pijama mira por la ventana; abajo Chiwini ladra junto al árbol de mango]
 Rohan y Sarita llegaron corriendo. —¡Es una misión! —gritó Sarita.
 [Imagen: Rohan y Sarita corren por el jardín hacia Aitana, luz dorada de la mañana]</pre>
-      <div class="toolbar" style="margin:8px 0 0"><button class="btn small" type="button" onclick="copyWriterPrompt()">📋 Copy a prompt for ChatGPT / Claude</button>
+      <div class="toolbar" style="margin:8px 0 0"><button class="btn small" type="button" onclick="copyWriterPrompt('local')" title="Up to 4 characters per picture">📋 Prompt for FLUX (this Mac)</button>
+        <button class="btn small" type="button" onclick="copyWriterPrompt('openai')" title="Up to 6 characters per picture">📋 Prompt for GPT Image</button>
         <span class="hint" id="wp-msg">Paste it there with your story idea and it writes the story in this format, with your saved characters.</span></div>
     </details>
     <div class="row">
@@ -155,6 +157,7 @@ Rohan y Sarita llegaron corriendo. —¡Es una misión! —gritó Sarita.
       <div><label>Voice</label><div class="vrow"><select id="n-voice"></select>
         <button class="btn small play" type="button" title="Listen to this voice" onclick="playSample('n-voice', 0.92, this, $('#n-lang').value)">▶</button></div></div>
       <div><label>Picture style</label><select id="n-style"></select></div>
+      <div><label>Pictures painted by</label><select id="n-painter"></select></div>
       <div><label>Shape</label>
         <select id="n-orient"><option value="landscape">Horizontal 16:9 (YouTube/TV)</option><option value="portrait">Vertical 9:16 (Reels)</option></select></div>
     </div>
@@ -186,7 +189,7 @@ async function boot(){
   OPT = await api('/api/options');
   await loadLib();
   const id = location.hash.slice(1);
-  id === 'characters' ? showCast() : id === 'voices' ? showVoices() : id === 'music' ? showMusic() : id ? openProject(id) : showNew();
+  id === 'characters' ? showCast() : id === 'voices' ? showVoices() : id === 'music' ? showMusic() : id === 'settings' ? showSettings() : id ? openProject(id) : showNew();
 }
 async function loadLib(){
   const list = await api('/api/projects');
@@ -215,12 +218,14 @@ function showNew(){
   $('#main').innerHTML = $('#tpl-new').innerHTML;
   fillVoices('n-voice', 'es');
   $('#n-style').innerHTML = OPT.styles.map(s => `<option>${s}</option>`).join('');
+  $('#n-painter').innerHTML = painterOptions('local');
   $('#n-chars').value = '';
   api('/api/cast').then(c => { CAST = c; $('#n-people') && ($('#n-people').innerHTML =
     c.people.map(p => `<span class="pill">${c.sheets[slug(p.name)]?'🧩 ':''}${esc(p.name)}</span>`).join('') || '<span class="hint">None yet.</span>') });
   loadLib();
 }
-function writerPrompt(lang){
+function writerPrompt(lang, painter='local'){
+  const gpt = painter === 'openai', max = gpt ? 6 : 4;
   const people = CAST.people.map(c => `- ${c.name}: ${c.description}`).join('\n') || '- (inventa los personajes)';
   if (lang === 'en') return `Write a children's story about: [YOUR IDEA HERE]
 
@@ -229,10 +234,9 @@ Format (important):
 - Then the pages. Each page is 1–3 sentences (at most 45 words) that will be read aloud.
 - Right under each page, on its own line: [Image: …] saying what the illustration shows — who is in it (by exact name), what they are doing at that moment, where, and the light or time of day.
 - Every picture is a moment of action, like a film still: characters move and interact (run, point, hold hands, look at each other, crouch, hug, hold something). Avoid characters just standing "in front of" something.
-- Picture rules: at most 4 named characters per picture (fewer is better); always use their exact names; don't describe their looks or clothes (we already have their drawings); no dialogue or written words in the picture.
-- Story animals that are not in the character list (a raccoon, a winged fox, a panda): always name them by species, with the same words in every picture ("a little raccoon"), never just "a creature". They count toward the limit of 4.
-- When kids and a story animal share a picture, name the kids first and keep the animal a little apart (they wave at it, point at it, follow it, it runs toward them). Avoid them carrying, catching or hugging it: the drawing blends them.
-- When the mood of the story changes (and at the start), add on its own line [Music: X], where X is one of: adventure, action, mystery, tension, happy, magic, tender, triumph, calm, lullaby. Use it sparingly: each mood should last several pages.
+- Picture rules: at most ${max} named characters per picture (${gpt ? '4 or fewer is best; 5 or 6 only for big group moments' : 'fewer is better'}); always use their exact names; don't describe their looks or clothes (we already have their drawings); no dialogue or written words in the picture.
+- Story animals that are not in the character list (a raccoon, a winged fox, a panda): always name them by species, with the same words in every picture ("a little raccoon"), never just "a creature". They count toward the limit of ${max}.
+${gpt ? '' : '- When kids and a story animal share a picture, name the kids first and keep the animal a little apart (they wave at it, point at it, follow it, it runs toward them). Avoid them carrying, catching or hugging it: the drawing blends them.\n'}- When the mood of the story changes (and at the start), add on its own line [Music: X], where X is one of: adventure, action, mystery, tension, happy, magic, tender, triumph, calm, lullaby. Use it sparingly: each mood should last several pages.
 - Return only the story in this format, no title or comments.
 
 Characters:
@@ -244,17 +248,16 @@ Formato (importante):
 - Luego las páginas. Cada página son 1 a 3 oraciones (máximo 45 palabras) que se leerán en voz alta.
 - Justo debajo de cada página, en su propia línea: [Imagen: …] diciendo qué muestra la ilustración: quién aparece (con su nombre exacto), qué está haciendo en ese momento, dónde, y la luz u hora del día.
 - Cada imagen es un momento de acción, como un fotograma de película: los personajes se mueven e interactúan (corren, señalan, se toman de la mano, se miran, se agachan, abrazan, sostienen algo). Evita escenas de personajes solo parados "frente a" algo.
-- Reglas de las imágenes: máximo 4 personajes con nombre por imagen (mejor menos); usa siempre sus nombres exactos; no describas su aspecto ni su ropa (ya tenemos sus dibujos); nada de diálogos ni letras escritas en la imagen.
-- Animales del cuento que no están en la lista de personajes (un mapache, un zorro con alas, un panda): nómbralos siempre por su especie y con las mismas palabras en cada imagen ("un pequeño mapache"), nunca solo "una criatura" o "un ser". Cuentan dentro del máximo de 4.
-- Cuando aparezcan niños y un animal del cuento, nombra primero a los niños y deja al animal un poco aparte (lo saludan, lo señalan, lo siguen, corre hacia ellos). Evita que lo carguen, lo atrapen o lo abracen: el dibujo los mezcla.
-- Cuando cambie el ambiente del cuento (y al principio), escribe en su propia línea [Música: X], donde X es uno de: aventura, acción, misterio, tensión, alegre, mágica, tierna, triunfo, calma, para dormir. Úsalo pocas veces: cada ambiente debe durar varias páginas.
+- Reglas de las imágenes: máximo ${max} personajes con nombre por imagen (${gpt ? 'mejor 4 o menos; 5 o 6 solo para momentos de todo el grupo' : 'mejor menos'}); usa siempre sus nombres exactos; no describas su aspecto ni su ropa (ya tenemos sus dibujos); nada de diálogos ni letras escritas en la imagen.
+- Animales del cuento que no están en la lista de personajes (un mapache, un zorro con alas, un panda): nómbralos siempre por su especie y con las mismas palabras en cada imagen ("un pequeño mapache"), nunca solo "una criatura" o "un ser". Cuentan dentro del máximo de ${max}.
+${gpt ? '' : '- Cuando aparezcan niños y un animal del cuento, nombra primero a los niños y deja al animal un poco aparte (lo saludan, lo señalan, lo siguen, corre hacia ellos). Evita que lo carguen, lo atrapen o lo abracen: el dibujo los mezcla.\n'}- Cuando cambie el ambiente del cuento (y al principio), escribe en su propia línea [Música: X], donde X es uno de: aventura, acción, misterio, tensión, alegre, mágica, tierna, triunfo, calma, para dormir. Úsalo pocas veces: cada ambiente debe durar varias páginas.
 - Devuelve solo el cuento en este formato, sin título ni comentarios.
 
 Personajes:
 ${people}`;
 }
-async function copyWriterPrompt(){
-  const t = writerPrompt($('#n-lang').value);
+async function copyWriterPrompt(painter){
+  const t = writerPrompt($('#n-lang').value, painter);
   try { await navigator.clipboard.writeText(t); $('#wp-msg').textContent = '✅ Copied! Paste it in ChatGPT or Claude, replace [TU IDEA AQUÍ], then paste the result above.'; }
   catch { prompt('Copy this:', t); }
 }
@@ -262,7 +265,7 @@ async function createProject(){
   try{
     const p = await api('/api/projects', {method:'POST', body: JSON.stringify({
       title: $('#n-title').value, story: $('#n-story').value, lang: $('#n-lang').value,
-      voice: $('#n-voice').value, style: $('#n-style').value, orientation: $('#n-orient').value,
+      voice: $('#n-voice').value, style: $('#n-style').value, orientation: $('#n-orient').value, painter: $('#n-painter').value,
       characters: $('#n-chars').value, captions: $('#n-caps').checked, read_along: $('#n-read').checked })});
     openProject(p.id);
   }catch(e){ alert(e.message) }
@@ -298,6 +301,11 @@ function render(){
           <input type="range" id="p-speed" min="0.7" max="1.2" step="0.02" value="${p.speed}" oninput="spv.textContent=this.value" onchange="saveSettings()" style="width:100%"></div>
         <div><label>Ending card</label><input type="text" id="p-end" value="${esc(p.end_text)}" placeholder="auto: ¡Continuará...! / ¡Fin!" onchange="saveSettings()"></div>
       </div>
+      <div class="row">
+        <div><label>Pictures painted by</label><select id="p-painter" onchange="saveSettings()">${painterOptions(p.painter||'local')}</select></div>
+        ${p.painter==='openai' ? `<div><label>OpenAI quality</label><select id="p-oq" onchange="saveSettings()">${(OPT.openai_qualities||[]).map(q=>`<option ${q===(p.openai_quality||'medium')?'selected':''}>${q}</option>`).join('')}</select></div>
+        <div><label>Spent on OpenAI pictures</label><div class="hint" style="padding-top:8px">≈ $${(p.openai_usd||0).toFixed(2)} USD${OPT.openai.configured?'':' · <a href="#" onclick="showSettings();return false">add your API key</a>'}</div></div>` : '<div></div><div></div>'}
+      </div>
       <div style="display:flex;gap:22px;flex-wrap:wrap">
       <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-caps" ${p.captions?'checked':''} onchange="saveSettings()"> Show the story text on screen</label>
       <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-read" ${p.read_along!==false?'checked':''} onchange="saveSettings()"> Read-along word highlight</label></div>
@@ -332,7 +340,7 @@ function pageHtml(s, i){
     <div class="pic">${s.image?`<img src="${file(s.image)}" loading="lazy">`:'<span>No picture yet</span>'}
       <span class="num">${label}</span>${s.image_stale?'<span class="stale">needs repaint</span>':''}
       ${s.image && s.refs && s.refs.length ? `<span class="refs">🧩 ${s.refs.length} sheet${s.refs.length>1?'s':''}</span>` : ''}
-      ${s.cast && s.cast.length > 4 ? `<span class="crowd" title="More than 4 characters: details may mix between them. Add an [Imagen: …] line with fewer characters.">⚠ ${s.cast.length} characters</span>` : ''}</div>
+      ${s.cast && s.cast.length > ((CUR&&CUR.painter==='openai')?6:4) ? `<span class="crowd" title="More than ${(CUR&&CUR.painter==='openai')?6:4} characters: details may mix between them. Add an [Imagen: …] line with fewer characters.">⚠ ${s.cast.length} characters</span>` : ''}</div>
     <div class="body">
       ${s.kind==='cover' ? `<div class="hint">Narrated title:</div>` : ''}
       <textarea rows="${s.kind==='cover'?1:4}" onchange="editSlide(${i},'text',this.value)">${esc(s.text)}</textarea>
@@ -559,6 +567,36 @@ async function addTag(id, v){ if (!v.trim()) return; const t = MLIB.tracks.find(
 async function delTrack(id, name){ if (!confirm(`Delete “${name}” from the music library?`)) return; MLIB = await api('/api/music/'+id, {method:'DELETE'}); renderMusic(); }
 
 // ------------------------------------------------ recorded voices page
+function painterOptions(sel){
+  const ok = OPT.openai && OPT.openai.configured;
+  return `<option value="local" ${sel==='local'?'selected':''}>This Mac (free, FLUX.2 klein)</option>
+    <option value="openai" ${sel==='openai'?'selected':''} ${ok||sel==='openai'?'':'disabled'}>OpenAI GPT Image (paid${ok?'':' — add a key in ⚙️ Settings'})</option>`;
+}
+async function showSettings(){
+  CUR = null; clearInterval(POLL); location.hash = 'settings'; loadLib();
+  const st = (await api('/api/settings')).openai;
+  $('#main').innerHTML = `<h2>⚙️ Settings</h2><div class="card" style="margin-top:16px">
+    <h3>OpenAI pictures</h3>
+    <p class="hint" style="margin-top:0">Optional. With your own OpenAI API key, a story can have its pictures painted by <b>${esc(st.model)}</b> instead of this Mac:
+      better pictures, and every character gets its own reference (up to 10), so big group scenes work. It is paid per picture on your OpenAI account
+      (roughly $1–3 USD for a 40-page story at medium quality). A ChatGPT subscription doesn't include it: create a key at
+      <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> and add some credit.</p>
+    <label>API key ${st.configured ? `<span class="pill">saved ${esc(st.hint)}</span>` : ''}</label>
+    <input type="password" id="s-okey" placeholder="${st.configured?'Paste a new key to replace it':'sk-…'}" autocomplete="off" ${st.from_env?'disabled':''}>
+    ${st.from_env ? '<div class="hint">Using the OPENAI_API_KEY environment variable.</div>' : ''}
+    <div class="toolbar"><button class="btn primary" onclick="saveKey()" ${st.from_env?'disabled':''}>Save key</button>
+      ${st.configured && !st.from_env ? '<button class="btn" onclick="saveKey(true)">Remove key</button>' : ''}
+      <span class="hint" id="s-msg"></span></div>
+    <p class="hint">Then open a story and set <b>Pictures painted by → OpenAI GPT Image</b>. The key stays on this Mac (settings.json) and is never shown again.</p></div>`;
+}
+async function saveKey(remove){
+  const k = remove ? '' : $('#s-okey').value.trim();
+  if (!remove && !k) return;
+  $('#s-msg').textContent = remove ? 'Removing…' : 'Checking the key with OpenAI…';
+  try { await api('/api/settings', {method:'PUT', body: JSON.stringify({openai_key: k})});
+        OPT = await api('/api/options'); await showSettings(); $('#s-msg').textContent = remove ? '✅ Removed.' : '✅ Saved and working.'; }
+  catch(e){ $('#s-msg').textContent = '❌ ' + e.message }
+}
 async function showVoices(){
   CUR = null; clearInterval(POLL); location.hash = 'voices';
   const v = await api('/api/voices'); renderVoices(v); loadLib();
@@ -662,7 +700,9 @@ async function saveSettings(){
   CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({
     voice: $('#p-voice').value, speed: parseFloat($('#p-speed').value),
     end_text: $('#p-end').value, captions: $('#p-caps').checked, read_along: $('#p-read').checked,
-    ...($('#p-sheets') ? {use_sheets: $('#p-sheets').checked} : {}) })}), job: CUR.job};
+    ...($('#p-sheets') ? {use_sheets: $('#p-sheets').checked} : {}),
+    ...($('#p-painter') ? {painter: $('#p-painter').value} : {}),
+    ...($('#p-oq') ? {openai_quality: $('#p-oq').value} : {}) })}), job: CUR.job};
   render();
 }
 async function editSlide(i, key, val){
@@ -714,7 +754,7 @@ async function refresh(){
   if (wasBusy && !busy()) loadLib();
 }
 addEventListener('hashchange', () => { const id = location.hash.slice(1);
-  if (id === 'characters') { if (CUR) showCast(); } else if (id === 'voices') { if (CUR) showVoices(); } else if (id === 'music') { if (CUR) showMusic(); } else if (id && (!CUR || CUR.id !== id)) openProject(id); });
+  if (id === 'characters') { if (CUR) showCast(); } else if (id === 'voices') { if (CUR) showVoices(); } else if (id === 'music') { if (CUR) showMusic(); } else if (id === 'settings') { if (CUR) showSettings(); } else if (id && (!CUR || CUR.id !== id)) openProject(id); });
 addEventListener('beforeunload', e => { if (CAST_DIRTY && !CUR) { e.preventDefault(); e.returnValue = '' } });
 function startPoll(){ clearInterval(POLL); POLL = setInterval(() => { if (busy()) refresh() }, 1500); }
 const rainbow = t => [...t].map(c => c===' ' ? ' ' : `<span>${esc(c)}</span>`).join('');

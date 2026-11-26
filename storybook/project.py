@@ -147,6 +147,8 @@ def create(data: dict) -> dict:
         "captions": bool(data.get("captions", True)),
         "read_along": bool(data.get("read_along", True)),
         "use_sheets": bool(data.get("use_sheets", True)),
+        "painter": data.get("painter", "local") if data.get("painter") in ("local", "openai") else "local",
+        "openai_quality": data.get("openai_quality", "medium"),
         "characters": data.get("characters", ""),
         "end_text": data.get("end_text", ""),
         "seed": int(data.get("seed") or secrets.randbelow(900000) + 1000),

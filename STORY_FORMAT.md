@@ -18,12 +18,12 @@ Rohan y Sarita llegaron corriendo. —¡Es una misión! —gritó Sarita.
 | One `[Imagen: …]` line right under each page's text, on its own line. | It closes the page. The text above it is narrated; the line itself is not read. |
 | Optional `[Portada: …]` as the first line. | Sets the cover picture. Without it the cover shows all the characters. |
 | Each page: 1–3 sentences, at most ~45 words. | One picture per page; the caption shows one sentence at a time. |
-| **At most 4 named characters per picture** (1–3 is best). | The picture model keeps up to 4 characters looking like their sheets; with more, details mix (glasses or bows on everyone, duplicates). The app marks pages with more than 4 with ⚠. |
+| **At most 4 named characters per picture** with FLUX on this Mac (1–3 is best); **up to 6** with OpenAI GPT Image (4 or fewer is still best; 5–6 for big group moments). | FLUX takes 4 references, so with more the extra characters share one lineup picture and details mix (glasses or bows on everyone, duplicates). GPT Image gets one reference per character and painted all five guardians plus Chiwini cleanly. The app marks pages over the story's limit with ⚠. |
 | Use the characters' **exact names** (as saved in 🧒 Characters). | Names are how the app knows whose sheet to use. "Los cuatro amigos" / "todos" means the whole cast — avoid it in picture lines. |
 | Every `[Imagen: …]` is a **moment of action** (running, pointing, holding hands, looking at each other) — not characters standing "in front of" something. | Character sheets face the camera; without an action the kids come out lined up like in their sheets. |
 | In `[Imagen: …]`, say **who, doing what, where, and the light / time of day**. Don't describe their looks or clothes. | Their sheet already shows how they look; a different description pulls the drawing away from it. |
-| **Story animals** that aren't saved characters (Milo the raccoon, a flying fox, the pandas): always name the **species**, with the same words on every page — "un pequeño mapache", "una criatura voladora con cuerpo de zorro". Never just "una criatura". They count toward the 4. | The app paints one reference picture per story animal and reuses it, so it looks the same on every page. A vague "criatura" has no species to paint and gets mixed with a kid. |
-| With kids and a story animal together, **name the kids first** and keep the animal **a little apart**: they wave at it, point at it, follow it, it runs toward them. Avoid carrying, catching or hugging it. | Touching makes the model blend them (a raccoon in Aitana's blouse, a girl with fox wings). Castillo page 8 only came out clean after this rewording. |
+| **Story animals** that aren't saved characters (Milo the raccoon, a flying fox, the pandas): always name the **species**, with the same words on every page — "un pequeño mapache", "una criatura voladora con cuerpo de zorro". Never just "una criatura". They count toward the limit (4 or 6). | The app paints one reference picture per story animal and reuses it, so it looks the same on every page. A vague "criatura" has no species to paint and gets mixed with a kid. |
+| **FLUX only:** with kids and a story animal together, **name the kids first** and keep the animal **a little apart**: they wave at it, point at it, follow it, it runs toward them. Avoid carrying, catching or hugging it. | Touching makes FLUX blend them (a raccoon in Aitana's blouse, a girl with fox wings). Castillo page 8 only came out clean after this rewording. The GPT prompt leaves this rule out (not yet tested on a full story). |
 | Extra unnamed people ("un panadero", "sus padres") are fine, but keep them to adults or animals. | Unnamed kids get painted with a named kid's look, and you get two Aitanas. |
 | No dialogue or written words in the picture line. | The picture model would try to paint letters. |
 | The drawing style is chosen in the app (Picture style), not in the story. | Same story can be painted in any style. |
@@ -51,7 +51,14 @@ For animals, the same prompt works; the first sentence becomes the body (size, f
 
 ## Prompt to give ChatGPT or Claude
 
-In the app: **New story → "Want to choose each picture?" → 📋 Copy a prompt for ChatGPT / Claude** copies this prompt with your saved characters already filled in. Replace `[TU IDEA AQUÍ]` with your idea.
+In the app: **New story → "Want to choose each picture?"** has two buttons, one per painter. Pick the one that matches **Pictures painted by**:
+
+| Button | For | Differences |
+|---|---|---|
+| **📋 Prompt for FLUX (this Mac)** | free pictures on this Mac | at most **4** characters per picture; keeps the "animal a little apart" rule |
+| **📋 Prompt for GPT Image** | OpenAI pictures (paid, ~$3 USD a story) | up to **6** characters per picture (4 or fewer is best); no "animal apart" rule |
+
+Both copy the prompt with your saved characters already filled in. Replace `[TU IDEA AQUÍ]` with your idea. The FLUX version:
 
 ```
 Escribe un cuento infantil sobre: [TU IDEA AQUÍ]
@@ -72,5 +79,14 @@ Personajes:
 - Rohan: …
 (one line per saved character — the app fills these in)
 ```
+
+The GPT Image version is the same except these lines:
+
+```
+- Reglas de las imágenes: máximo 6 personajes con nombre por imagen (mejor 4 o menos; 5 o 6 solo para momentos de todo el grupo); usa siempre sus nombres exactos; no describas su aspecto ni su ropa (ya tenemos sus dibujos); nada de diálogos ni letras escritas en la imagen.
+- Animales del cuento que no están en la lista de personajes (…): … Cuentan dentro del máximo de 6.
+```
+
+and it has no "Cuando aparezcan niños y un animal del cuento…" line.
 
 Tips to add to the idea if you want: age of the listener ("para niños de 5 a 8 años"), length ("unas 12 páginas"), a lesson ("sobre compartir"), the ending ("termina con Continuará...").

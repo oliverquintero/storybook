@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from storybook import cast as C, images, project as PR, voice
 from storybook import promptfit as PF
+from storybook import openai_images as OI
 from storybook import music as M
 from storybook import pages as P
 from storybook.pages import STYLES
@@ -97,10 +98,12 @@ def _do_image(proj: dict, i: int, new_seed: bool = False) -> None:
     names: list[str] = []
     chars = PR.characters(proj)
     groups = None
-    if proj.get("use_sheets", True) and images.klein_available():
+    use_openai = proj.get("painter") == "openai"
+    max_refs = OI.MAX_REFS if use_openai else images.MAX_REFS
+    if proj.get("use_sheets", True) and (use_openai or images.klein_available()):
         found = C.refs_for(s["prompt"], chars)
         if found:
-            groups = C.plan_refs(found, images.MAX_REFS, C.animals(chars))
+            groups = C.plan_refs(found, max_refs, C.animals(chars))
             refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups]
             names = [C.key(n) for n, _ in found]
             # Story animals without a sheet (a raccoon, a flying fox) get a painted reference of their own:
@@ -108,7 +111,7 @@ def _do_image(proj: dict, i: int, new_seed: bool = False) -> None:
             present = [c for c in chars if C.mentions(s["prompt"], c["name"])]
             scene = PF.scene_text(s["prompt"])
             for label in PF._creatures(scene, present):
-                if len(groups) >= images.MAX_REFS:
+                if len(groups) >= max_refs:
                     break
                 groups.append(([label], [_creature_ref(proj, label, scene)]))
                 names.append(label)
@@ -118,8 +121,14 @@ def _do_image(proj: dict, i: int, new_seed: bool = False) -> None:
             refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups]
     # scene first, short descriptions, under the models' 512-token limit
     prompt = PF.build(s["prompt"], chars, proj.get("lang", "es"), groups)
-    s["painter"] = images.generate(prompt, PR.path(proj["id"]) / rel, seed=s["seed"],
-                                   orientation=proj["orientation"], refs=refs)
+    if use_openai:
+        res = OI.generate(prompt, PR.path(proj["id"]) / rel, orientation=proj["orientation"], refs=refs,
+                          quality=proj.get("openai_quality", "medium"))
+        s["painter"], s["usd"] = "openai", res["usd"]
+        proj["openai_usd"] = round(proj.get("openai_usd", 0) + res["usd"], 4)
+    else:
+        s["painter"] = images.generate(prompt, PR.path(proj["id"]) / rel, seed=s["seed"],
+                                       orientation=proj["orientation"], refs=refs)
     s["refs"] = names
     s["painted_prompt"] = prompt   # what the model actually got (for checking)
     _replace(proj, i, "image", rel)
@@ -331,7 +340,24 @@ def _get(pid: str) -> dict:
 def options():
     return {"voices": voice.voice_options(), "recorded_voices": voice.cb_available(),
             "styles": list(STYLES.keys()),
-            "default_characters": ""}
+            "default_characters": "", "openai": OI.status(), "openai_qualities": OI.QUALITIES}
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {"openai": OI.status()}
+
+
+@app.put("/api/settings")
+def put_settings(data: dict):
+    if "openai_key" in data:
+        try:
+            OI.set_key(data["openai_key"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"Couldn't reach OpenAI to check the key: {e}")
+    return {"openai": OI.status()}
 
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -422,7 +448,8 @@ def update_project(pid: str, data: dict):
     proj = _get(pid)
     voice_changed = any(k in data and data[k] != proj.get(k) for k in ("voice", "speed"))
     for k in ("title", "voice", "speed", "captions", "read_along", "end_text", "characters", "style", "use_sheets",
-              "music_mode", "music_track", "music_volume", "music_pins", "compose_missing"):
+              "music_mode", "music_track", "music_volume", "music_pins", "compose_missing",
+              "painter", "openai_quality"):
         if k in data:
             proj[k] = data[k]
     for i, upd in enumerate(data.get("slides") or []):

@@ -14,3 +14,4 @@ music/
 backup_4b/
 .cache/
 .DS_Store
+settings.json
