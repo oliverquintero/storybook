@@ -20,6 +20,12 @@ FPS = 30
 XFADE = 0.8        # crossfade between pages (s)
 LEAD = 1.0         # silence before narration on each page (s) — covers the crossfade
 TAIL = 1.0         # silence after narration (s)
+# The cover: the picture alone for 2 s, then the title pops in (centred) and is read; the title fades out and the
+# picture stays 1 s more before the crossfade to page 1.
+COVER_HOLD = 2.0   # picture alone before the title (s) — the title narration starts with the title
+COVER_READ = 0.6   # title stays this long after its narration ends (s)
+COVER_FADE = 0.5   # title fade-out (s)
+COVER_AFTER = 1.0  # picture alone after the title fades, before the crossfade starts (s)
 OUT_SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920)}
 
 BORDERS = [D.SKY, D.GRASS, D.CORAL, D.GRAPE, D.ORANGE, D.PINK]
@@ -45,16 +51,23 @@ def _overlay_track(s: Slide, i: int, dur: float, W: int, H: int, orientation: st
             return None
         size = (104 if portrait else 120) if s.kind == "cover" else (120 if portrait else 170)
         block = D.title_block(s.caption, int(W * (0.86 if portrait else 0.8)), size, seed=7 + i)
-        if s.kind == "cover":
-            cy = (300 if portrait else 40) + block.height // 2
-            delay = 0.35
-        else:
-            cy, delay = H // 2, 0.25
-        frames, pos = D.pop_frames(block, (W, H), (W // 2, cy), fps=FPS)
+        delay = COVER_HOLD if s.kind == "cover" else 0.25
+        frames, pos = D.pop_frames(block, (W, H), (W // 2, H // 2), fps=FPS)   # centred both ways
         blank = Image.new("RGBA", frames[0].size, (0, 0, 0, 0))
         steps.append((blank, delay))
         steps += [(f, 1 / FPS) for f in frames]
-        steps.append((frames[-1], max(0.1, dur - delay - len(frames) / FPS)))
+        if s.kind == "cover":
+            gone = dur - XFADE - COVER_AFTER                 # the title is fully faded out here
+            shown = gone - COVER_FADE - delay - len(frames) / FPS
+            steps.append((frames[-1], max(0.1, shown)))
+            n = max(1, int(COVER_FADE * FPS))
+            for k in range(1, n + 1):
+                f = frames[-1].copy()
+                f.putalpha(f.getchannel("A").point(lambda a, k=k: int(a * (1 - k / n))))
+                steps.append((f, 1 / FPS))
+            steps.append((blank, max(0.1, dur - gone)))
+        else:
+            steps.append((frames[-1], max(0.1, dur - delay - len(frames) / FPS)))
     else:
         if not captions or not s.caption.strip():
             return None
@@ -219,7 +232,10 @@ def _build(slides, out_path, tmp, W, H, orientation, captions, read_along, chara
 
     for s in slides:
         alen = _audio_len(s.audio)
-        durations.append(LEAD + alen + TAIL if alen else (3.5 if s.kind == "end" else 3.0))
+        if s.kind == "cover":
+            durations.append(COVER_HOLD + max(alen, 1.5) + COVER_READ + COVER_FADE + COVER_AFTER + XFADE)
+        else:
+            durations.append(LEAD + alen + TAIL if alen else (3.5 if s.kind == "end" else 3.0))
 
     done_count = [0]
     count_lock = threading.Lock()
@@ -278,7 +294,7 @@ def _build(slides, out_path, tmp, W, H, orientation, captions, read_along, chara
             a, sr = sf.read(str(s.audio), dtype="float32")
             if a.ndim > 1:
                 a = a.mean(axis=1)
-            i0 = int((st + LEAD) * SAMPLE_RATE)
+            i0 = int((st + (COVER_HOLD if s.kind == "cover" else LEAD)) * SAMPLE_RATE)
             track[i0:i0 + len(a)] += a[: max(0, len(track) - i0)]
     narration = tmp / "narration.wav"
     sf.write(str(narration), track[: int(total * SAMPLE_RATE)], SAMPLE_RATE)

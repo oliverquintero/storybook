@@ -59,7 +59,18 @@ textarea{resize:vertical}
 .page{padding:0;overflow:hidden;display:flex;flex-direction:column}
 .page .pic{aspect-ratio:16/9.14;background:var(--soft);display:grid;place-items:center;color:var(--muted);position:relative}
 .portrait .page .pic{aspect-ratio:9/15.75}
-.page .pic img{width:100%;height:100%;object-fit:cover;display:block}
+.page .pic img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.lb{position:fixed;inset:0;z-index:1000;background:rgba(10,8,20,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;cursor:zoom-out}
+.lb img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.lb .cap{color:#fff;font:600 15px/1.3 system-ui,sans-serif;text-align:center}
+.lb .nav{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:50%;border:none;background:rgba(255,255,255,.15);color:#fff;font-size:28px;cursor:pointer}
+.lb .nav:hover{background:rgba(255,255,255,.3)}
+.lb .prev{left:14px}.lb .next{right:14px}
+.lb .x{position:absolute;top:12px;right:16px;background:none;border:none;color:#fff;font-size:30px;cursor:pointer}
+.lb .cap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+.lb .vb{width:34px;height:34px;border-radius:50%;border:none;background:rgba(255,255,255,.15);color:#fff;font-size:16px;cursor:pointer}
+.lb .vb:hover{background:rgba(255,255,255,.3)}.lb .vb:disabled{opacity:.3;cursor:default}
+.lb .tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:#ffd54a;color:#222}
 .page .num{position:absolute;top:10px;left:10px;background:var(--accent);color:#fff;font:15px Luckiest,sans-serif;padding:5px 12px 2px;border-radius:999px;border:3px solid #fff}
 .page .sel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:3px solid #fff;background:rgba(0,0,0,.35);
   color:#fff;font-weight:800;font-size:16px;display:grid;place-items:center;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.3)}
@@ -156,6 +167,18 @@ video{width:100%;max-height:70vh;border-radius:var(--radius);background:#000}
 .person .im{aspect-ratio:3/4;max-height:260px}
 .person input.nmin{font:20px Luckiest,sans-serif;letter-spacing:.02em;color:var(--sky);text-align:center}
 .person textarea{font-size:14px}
+.outfits{border-top:2px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:8px}
+.outfits h4{margin:0;font-size:15px}
+.outfit{display:grid;grid-template-columns:86px 1fr;gap:8px;align-items:start;background:var(--soft);border-radius:12px;padding:8px}
+.outfit .sheet{padding:4px;border-width:2px;border-radius:10px}
+.outfit .sheet .im{margin-bottom:4px;max-height:none}
+.outfit .sheet .acts{gap:3px;margin-top:2px}
+.outfit .sheet .acts .btn{padding:2px 6px;font-size:11px}
+.outfit .f{display:flex;flex-direction:column;gap:6px}
+.outfit input{font-weight:700}
+.outfit textarea{font-size:13px}
+.outfit-pick{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0 10px;font-size:14px}
+.outfit-pick select{width:auto}
 .fmt{margin-top:10px;background:var(--soft);border-radius:14px;padding:10px 14px}
 .fmt summary{cursor:pointer;font-weight:600;font-size:14px}
 .fmt pre{white-space:pre-wrap;font-size:13px;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:10px;margin:8px 0 0}
@@ -359,7 +382,7 @@ function render(){
       <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-caps" ${p.captions?'checked':''} onchange="saveSettings()"> Show the story text on screen</label>
       <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="p-read" ${p.read_along!==false?'checked':''} onchange="saveSettings()"> Read-along word highlight</label></div>
       <div class="toolbar">
-        <button class="btn primary" ${busy()?'disabled':''} onclick="act('generate')">${done===0?'✨ Generate everything':(j&&j.state==='stopped'&&stale)?`▶ Continue (${total-done} left)`:stale?'✨ Generate missing / changed':'✨ Re-check & rebuild'}</button>
+        <button class="btn primary" data-busy ${busy()?'disabled':''} onclick="act('generate')">${done===0?'✨ Generate everything':(j&&j.state==='stopped'&&stale)?`▶ Continue (${total-done} left)`:stale?'✨ Generate missing / changed':'✨ Re-check & rebuild'}</button>
         <button class="btn" ${busy()||!p.slides.every(s=>s.image)?'disabled':''} onclick="act('video')">🎬 Rebuild video only</button>
         <button class="btn" ${busy()||!p.slides.some(s=>s.audio)?'disabled':''} onclick="act('audit')" title="Listen to every page with Whisper and compare it with the text; recorded voices are re-narrated where they differ">🔎 Check narration</button>
         <span class="hint">${done}/${total} pages ready. Tip: edit text or prompts below first — pictures take ~30–60 s each.</span>
@@ -426,7 +449,7 @@ function selBarHtml(){
   const when = hrs < 1 ? `~${Math.max(1, Math.round(hrs*60))} min` : `~${hrs.toFixed(1)} h`;
   return `<b>${n} picture${n>1?'s':''} selected</b>
     <span style="display:flex;gap:6px;align-items:center">
-      <button class="btn primary small" ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint</button>
+      <button class="btn primary small" data-busy ${busy()?'disabled':''} onclick="repaintSel()">🎨 Repaint</button>
       <input type="number" min="1" max="10" value="${k}" style="width:56px;padding:4px 6px" onchange="SEL.optN=Math.max(1,Math.min(10,+this.value||1));refreshSel()">
       <span>version${k>1?'s':''} of each</span></span>
     ${k===1 ? `<label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="sel-video" ${SEL.video!==false?'checked':''} onchange="SEL.video=this.checked"> Rebuild the video after</label>` : ''}
@@ -497,12 +520,32 @@ const OPEN = new Set();   // open <details> per page, kept across re-renders
 const REFS = {};          // page → its references (from the server)
 function detToggle(el){
   const k = el.dataset.k;
-  if (el.open) { OPEN.add(k); if (/^(refs|prompt)-/.test(k)) loadRefs(+k.split('-')[1]); } else OPEN.delete(k);
+  if (el.open) { OPEN.add(k); if (/^(refs|prompt|got)-/.test(k)) loadRefs(+k.split('-')[1]); } else OPEN.delete(k);
 }
 async function loadRefs(i){
   try { REFS[i] = await api(`/api/projects/${CUR.id}/slides/${i}/refs`); } catch(e){ REFS[i] = {error: e.message} }
   const el = document.getElementById('refs-'+i); if (el) el.innerHTML = refsHtml(i);
   const an = document.getElementById('anim-'+i); if (an) an.innerHTML = animalsHtml(i);
+  const g = document.getElementById('got-'+i); if (g) g.innerHTML = gotHtml(i);
+}
+function looksHtml(s, i){
+  const l = Object.keys(s.looks || {});
+  if (!l.length) return '';
+  return `<div class="outfit-pick">🎭 <b>This page only:</b> ${l.map(n => `<span>${esc(n)} <a style="cursor:pointer;font-size:12px" title="Use the Characters page description again" onclick="resetLook(${i}, '${esc(n).replace(/'/g,"\\'")}')">↺ usual look</a></span>`).join(' · ')}</div>`;
+}
+async function resetLook(i, name){
+  try { gotSlide(i, await api(`/api/projects/${CUR.id}/slides/${i}/look/reset`, {method:'POST', body: JSON.stringify({name})})); loadRefs(i); }
+  catch(e){ alert(e.message) }
+}
+function gotHtml(i){
+  const r = REFS[i], s = CUR.slides[i], last = s.painted_prompt;
+  const box = t => `<div class="hint" style="white-space:pre-wrap;margin-top:6px;font-size:12px">${esc(t)}</div>`;
+  if (!r) return box('Loading…');
+  if (r.error || r.next_prompt === undefined) return box(r.error || '');
+  const same = last && last.trim() === r.next_prompt.trim();
+  return `<div class="hint" style="margin:6px 0 0"><b>Next painting sends</b> ${same ? '— the same as the current picture got' : last ? '— <b>changed</b> since the current picture was painted' : ''}</div>`
+    + box(r.next_prompt)
+    + (last && !same ? `<details style="margin-top:6px"><summary style="font-size:12px">What the current picture got</summary>${box(last)}</details>` : '');
 }
 function animalsHtml(i){
   const r = REFS[i];
@@ -519,7 +562,7 @@ function refsHtml(i){
   if (!r) return '<div class="hint">Loading…</div>';
   if (r.error) return `<div class="hint">${esc(r.error)}</div>`;
   const added = new Set(r.add.map(slug));
-  const kinds = {sheet:'character sheet', creature:'story animal', upload:'your picture', lineup:'lineup'};
+  const kinds = {sheet:'character sheet', head:'head only — outfit has no sheet', creature:'story animal', upload:'your picture', lineup:'lineup'};
   const tile = (it, n) => {
     const one = it.labels[0];
     const del = it.kind==='upload' ? `data-op="drop" data-v="${esc(it.file)}"`
@@ -543,7 +586,16 @@ function refsHtml(i){
     ${r.addable.length ? `<select onchange="if(this.value){this.dataset.op='add';this.dataset.v=this.value;refOp(${i},this)}"><option value="">+ Add a character…</option>${r.addable.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('')}</select>` : ''}
     <label class="btn small" style="margin:0">⬆ Add a picture<input type="file" accept="image/*" hidden onchange="uploadRef(${i},this)"></label></div>
     <div class="hint">Add a picture of anything this page needs to look a certain way (a place, a boat, an animal). An added character isn't described in the prompt unless you name them there too.</div>`;
-  return head + grid + off + add;
+  const outfits = (r.outfits||[]).length ? `<div class="outfit-pick">${r.outfits.map(o => `<label style="display:flex;gap:6px;align-items:center;margin:0">👗 ${esc(o.name)}
+      <select data-v="${esc(o.name)}" onchange="pageOutfit(${i}, this)">
+        <option value="" ${!o.pick?'selected':''}>automatic${o.pick ? '' : ` (${esc(o.wearing || 'usual clothes')})`}</option>
+        <option value="-" ${o.pick==='-'?'selected':''}>usual clothes</option>
+        ${o.options.map(n => `<option ${o.pick===n?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`).join('')}</div>` : '';
+  return outfits + head + grid + off + add;
+}
+async function pageOutfit(i, el){
+  try { gotSlide(i, await api(`/api/projects/${CUR.id}/slides/${i}/outfit`, {method:'POST', body: JSON.stringify({name: el.dataset.v, outfit: el.value})}));
+        await loadRefs(i); } catch(e){ alert(e.message) }
 }
 async function refOp(i, el){
   const op = el.dataset.op, v = el.dataset.v, body = {op};
@@ -574,12 +626,12 @@ async function repaintCreature(i, el){
 const EDIT = {};   // page → {text, n} typed so far (kept across re-renders)
 function editHtml(s, i){
   const e = EDIT[i] || {}, oa = CUR.painter === 'openai';
-  const n = e.n || (oa ? 1 : 3);
+  const n = e.n || 1;
   return `<div class="editbox">
     <textarea rows="2" placeholder="What to change, e.g. “quita el perro café de la derecha” or “agrega a Hermes sentado junto a Aitana”" oninput="(EDIT[${i}]=EDIT[${i}]||{}).text=this.value">${esc(e.text||'')}</textarea>
     ${editRefsHtml(i)}
     <div class="row2">
-      <button class="btn primary small" ${busy()?'disabled':''} onclick="editPic(${i})">🪄 Edit</button>
+      <button class="btn primary small" data-busy ${busy()?'disabled':''} onclick="editPic(${i})">🪄 Edit</button>
       <input type="number" min="1" max="10" value="${n}" style="width:56px;padding:4px 6px" onchange="(EDIT[${i}]=EDIT[${i}]||{}).n=Math.max(1,Math.min(10,+this.value||1));renderPage(${i})">
       <span>version${n>1?'s':''}</span>
     </div>
@@ -588,20 +640,21 @@ function editHtml(s, i){
 }
 function editRefsHtml(i){
   const e = EDIT[i] || {}, refs = e.refs || [], max = (CUR.painter === 'openai' ? 10 : 4) - 1;
-  const have = new Set(refs.filter(r => r.name).map(r => slug(r.name)));
-  const chars = (CAST.people || []).filter(c => CAST.sheets && CAST.sheets[slug(c.name)] && !have.has(slug(c.name)));
-  const chips = refs.map((r, k) => `<span class="ref"><span class="im"><img src="${esc(r.image)}"></span><span class="nm">${esc(r.name || r.label)}</span>
+  const have = new Set(refs.filter(r => r.name).map(r => skey(r.name)));
+  const chars = (CAST.people || []).flatMap(c => [{name: c.name}, ...(c.outfits||[]).map(o => ({name: `${c.name}::${o.name}`, label: `${c.name} (${o.name})`}))])
+    .filter(c => CAST.sheets && CAST.sheets[skey(c.name)] && !have.has(skey(c.name)));
+  const chips = refs.map((r, k) => `<span class="ref"><span class="im"><img src="${esc(r.image)}"></span><span class="nm">${esc(r.label || r.name)}</span>
       <span class="del" title="Don't send this one" onclick="editRefDrop(${i},${k})">✕</span></span>`).join('');
   return `<div class="hint" style="margin:0">Also send (optional) — to add a character or a thing, give its picture: imagen 2${max>1?', 3…':''} (up to ${max})</div>
     ${refs.length ? `<div class="refgrid">${chips}</div>` : ''}
     ${refs.length < max ? `<div class="refs-add">
-      ${chars.length ? `<select onchange="editRefChar(${i}, this.value)"><option value="">+ Add a character…</option>${chars.map(c => `<option>${esc(c.name)}</option>`).join('')}</select>` : ''}
+      ${chars.length ? `<select onchange="editRefChar(${i}, this.value)"><option value="">+ Add a character…</option>${chars.map(c => `<option value="${esc(c.name)}">${esc(c.label || c.name)}</option>`).join('')}</select>` : ''}
       <button class="btn small" onclick="editRefUpload(${i})">⬆ Add a picture</button></div>` : ''}`;
 }
 function editRefChar(i, name){
   if (!name) return;
-  const e = EDIT[i] = EDIT[i] || {}, v = CAST.sheets[slug(name)];
-  (e.refs = e.refs || []).push({name, image: `/cast/${slug(name)}.png?v=${v}`});
+  const e = EDIT[i] = EDIT[i] || {}, v = CAST.sheets[skey(name)];
+  (e.refs = e.refs || []).push({name, label: name.replace('::', ' (') + (name.includes('::') ? ')' : ''), image: `/cast/${skey(name)}.png?v=${v}`});
   renderPage(i);
 }
 function editRefDrop(i, k){ EDIT[i].refs.splice(k, 1); renderPage(i); }
@@ -623,15 +676,62 @@ function editRefUpload(i){
 async function editPic(i){
   const e = EDIT[i] || {}, text = (e.text||'').trim();
   if (!text) { alert('Write what to change first.'); return; }
-  try { await api(`/api/projects/${CUR.id}/slides/${i}/edit`, {method:'POST', body: JSON.stringify({instruction: text, count: e.n || (CUR.painter==='openai'?1:3),
+  try { await api(`/api/projects/${CUR.id}/slides/${i}/edit`, {method:'POST', body: JSON.stringify({instruction: text, count: e.n || 1,
           refs: (e.refs||[]).map(r => r.name ? {name: r.name} : {file: r.file, label: r.label})})});
         await refresh(); } catch(err){ alert(err.message) }
 }
+// ---------------------------------------------------------------- lightbox (click a page's picture)
+let LB = null;    // page shown, or null
+let LBF = null;   // the version shown there (↑/↓); it becomes the page's picture when you leave the page
+function lightbox(i){
+  LB = i; LBF = CUR.slides[i].image;
+  let el = document.getElementById('lb');
+  if (!el) { el = document.createElement('div'); el.id = 'lb'; el.className = 'lb'; document.body.appendChild(el);
+    el.onclick = e => { if (e.target === el || e.target.tagName === 'IMG') closeLb(); }; }
+  (CUR.slides[i].options || []).forEach(f => { new Image().src = file(f); });   // versions switch instantly
+  document.body.style.overflow = 'hidden';
+  lbRender();
+}
+function lbRender(){
+  const el = document.getElementById('lb'), s = CUR.slides[LB], o = s.options || [];
+  const label = s.kind === 'cover' ? 'Cover' : 'Page ' + LB;
+  const k = o.indexOf(LBF), many = o.length > 1;
+  const ver = many ? `<button class="vb" title="Newer version (↑)" ${k >= o.length-1 ? 'disabled' : ''} onclick="event.stopPropagation();lbVer(1)">▲</button>
+      <span>version ${k + 1} of ${o.length}</span>
+      <button class="vb" title="Older version (↓)" ${k <= 0 ? 'disabled' : ''} onclick="event.stopPropagation();lbVer(-1)">▼</button>
+      ${LBF !== s.image ? '<span class="tag" title="Used for this page when you move to another page or close">will use this one</span>' : ''}` : '';
+  el.innerHTML = `<button class="x" title="Close (Esc)" onclick="closeLb()">✕</button>
+    <button class="nav prev" title="Previous page (←)" onclick="event.stopPropagation();lbStep(-1)">‹</button>
+    <img src="${file(LBF)}">
+    <button class="nav next" title="Next page (→)" onclick="event.stopPropagation();lbStep(1)">›</button>
+    <div class="cap"><span>${label}</span>${ver}</div>`;
+}
+function lbVer(d){   // d = +1 newer, -1 older
+  const o = CUR.slides[LB].options || [], k = o.indexOf(LBF) + d;
+  if (k >= 0 && k < o.length) { LBF = o[k]; lbRender(); }
+}
+function lbKeep(){   // leaving the page: the version on screen becomes its picture
+  if (LB !== null && LBF && LBF !== CUR.slides[LB].image) chooseOpt(LB, LBF);
+}
+function closeLb(){ lbKeep(); const el = document.getElementById('lb'); if (el) el.remove(); LB = LBF = null; document.body.style.overflow = ''; }
+function lbStep(d){
+  lbKeep();
+  const n = CUR.slides.length;
+  for (let k = 1; k <= n; k++) { const j = (LB + d * k + n * k) % n; if (CUR.slides[j].image) return lightbox(j); }
+}
+document.addEventListener('keydown', e => {
+  if (LB === null) return;
+  if (e.key === 'Escape') closeLb();
+  else if (e.key === 'ArrowLeft') lbStep(-1);
+  else if (e.key === 'ArrowRight') lbStep(1);
+  else if (e.key === 'ArrowUp') { e.preventDefault(); lbVer(1); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); lbVer(-1); }
+});
 function pageHtml(s, i){
   const label = s.kind==='cover' ? 'Cover' : 'Page '+i;
   const on = selSet().has(i);
   return `<div class="card page ${on?'picked':''}" data-i="${i}">
-    <div class="pic">${s.image?`<img src="${file(s.image)}" loading="lazy">`:'<span>No picture yet</span>'}
+    <div class="pic">${s.image?`<img src="${file(s.image)}" loading="lazy" title="Click to see it bigger" onclick="lightbox(${i})">`:'<span>No picture yet</span>'}
       <span class="sel ${on?'on':''}" title="Select for a batch repaint" onclick="toggleSel(${i})">${on?'✓':''}</span>
       <span class="num">${label}</span>${s.image_stale?'<span class="stale">needs repaint</span>':''}
       ${s.image && s.refs && s.refs.length ? `<span class="refs">🧩 ${s.refs.length} sheet${s.refs.length>1?'s':''}</span>` : ''}
@@ -641,14 +741,15 @@ function pageHtml(s, i){
       ${s.kind==='cover' ? `<div class="hint">Narrated title:</div>` : ''}
       <textarea rows="${s.kind==='cover'?1:4}" onchange="editSlide(${i},'text',this.value)">${esc(s.text)}</textarea>
       <details data-k="prompt-${i}" ${OPEN.has('prompt-'+i)?'open':''} ontoggle="detToggle(this)"><summary>✏️ Picture prompt</summary><textarea rows="6" style="margin-top:6px" onchange="editSlide(${i},'prompt',this.value)">${esc(s.prompt)}</textarea>
-        <div class="hint">Edit and click outside the box: the picture is marked for repaint.</div>
+        <div class="hint">Edit and click outside the box: the picture is marked for repaint. Only the style line, the <b>Escena:</b> line and your own extra lines go to the model as written — in the <b>Personajes:</b> part, a character whose description you change looks that way <b>on this page only</b>; the others come from the 👥 Characters page (and outfits). Check “What the picture model gets”.</div>
+        ${looksHtml(s, i)}
         <div id="anim-${i}">${animalsHtml(i)}</div></details>
       ${s.image ? `<details data-k="edit-${i}" ${OPEN.has('edit-'+i)?'open':''} ontoggle="detToggle(this)"><summary>🪄 Edit this picture</summary>${editHtml(s, i)}</details>` : ''}
       <details data-k="refs-${i}" ${OPEN.has('refs-'+i)?'open':''} ontoggle="detToggle(this)"><summary>🧩 Reference pictures${s.ref_edit?' <span class="pill">edited</span>':''}</summary><div id="refs-${i}">${refsHtml(i)}</div></details>
-      ${s.painted_prompt ? `<details data-k="got-${i}" ${OPEN.has('got-'+i)?'open':''} ontoggle="detToggle(this)"><summary>What the picture model got</summary><div class="hint" style="white-space:pre-wrap;margin-top:6px;font-size:12px">${esc(s.painted_prompt)}</div></details>` : ''}
+      <details data-k="got-${i}" ${OPEN.has('got-'+i)?'open':''} ontoggle="detToggle(this)"><summary>What the picture model gets</summary><div id="got-${i}">${gotHtml(i)}</div></details>
       <div class="acts">
-        <button class="btn small" ${busy()?'disabled':''} onclick="act('image',${i})">🎨 ${s.image?'New picture':'Paint'}</button>
-        <button class="btn small" ${busy()?'disabled':''} onclick="act('audio',${i})">🔊 ${s.audio?'Re-narrate':'Narrate'}</button>
+        <button class="btn small" data-busy ${busy()?'disabled':''} onclick="act('image',${i})">🎨 ${s.image?'New picture':'Paint'}</button>
+        <button class="btn small" data-busy ${busy()?'disabled':''} onclick="act('audio',${i})">🔊 ${s.audio?'Re-narrate':'Narrate'}</button>
         ${s.audio?`<button class="btn small" onclick="new Audio('${file(s.audio)}').play()">▶</button>`:''}
         ${s.audio_stale&&s.audio?'<span class="pill" style="color:var(--warn)">text changed</span>':''}
         ${s.audio && s.audit && !s.audio_stale ? (s.audit.ok === false
@@ -659,11 +760,20 @@ function pageHtml(s, i){
       </div>
     </div></div>`;
 }
+const skey = n => n.includes('::') ? n.split('::').map(x => slug(x)).join('--') : slug(n);   // sheet file name
 const slug = n => n.normalize('NFKD').replace(/[^\x00-\x7f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase().slice(0,40) || 'cuento';
 const parseChars = t => (t||'').split('\n').filter(l => l.includes(':')).map(l => {
   const k = l.indexOf(':'); return {name: l.slice(0,k).replace(/^[\s\-•*]+|[\s\-•*]+$/g,''), desc: l.slice(k+1).trim()} }).filter(c => c.name && c.desc);
 const norm = s => (s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-const mentions = (text, name) => new RegExp('\\b' + norm(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b').test(norm(text));
+const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const mentions = (text, name) => {   // longer saved names first: "Aitana PJ" is not a mention of "Aitana"
+  const n = norm(name); let t = norm(text);
+  for (const c of (CAST && CAST.people) || []) {
+    const L = norm(c.name);
+    if (L.length > n.length && new RegExp('\\b' + reEsc(n) + '\\b').test(L)) t = t.replace(new RegExp('\\b' + reEsc(L) + '\\b', 'g'), ' ');
+  }
+  return new RegExp('\\b' + reEsc(n) + '\\b').test(t);
+};
 function storyCast(p){   // same rule as cast.story_cast on the server
   const extra = parseChars(p.characters).map(c => ({name:c.name, description:c.desc, extra:true}));
   const ek = new Set(extra.map(c => slug(c.name)));
@@ -692,7 +802,18 @@ function castHtml(p){
     <div class="hint">One picture per character — make it anywhere (Nano Banana, ChatGPT, a drawing). Best: full body, facing forward, plain white background, in this book's style.
       Pages with a character who has a sheet are painted with <b>FLUX.2 klein</b> using it as a reference, so they look the same on every page. Characters and sheets are shared by all your stories.
       ${CAST.klein ? '' : '<br><b style="color:var(--err)">The FLUX.2 klein model isn\'t installed, so sheets are ignored for now.</b>'}</div>
-    <div class="cast">${tiles}</div></div>`;
+    <div class="cast">${tiles}</div>
+    ${chars.some(c => (c.outfits||[]).length) ? `<div class="outfit-pick"><b>👗 Outfit in this story</b>${chars.filter(c => (c.outfits||[]).length).map(c => {
+        const cur = (p.outfits||{})[c.name] || '';
+        return `<label style="display:flex;gap:6px;align-items:center;margin:0">${esc(c.name)}
+          <select onchange="storyOutfit('${esc(c.name).replace(/'/g,"\\'")}', this.value)"><option value="">usual clothes</option>
+          ${c.outfits.map(o => `<option ${cur===o.name?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>`; }).join('')}
+      <span class="hint" style="margin:0">Pages can still choose their own in 🧩 Reference pictures.</span></div>` : ''}</div>`;
+}
+async function storyOutfit(name, outfit){
+  const outfits = {...(CUR.outfits||{}), [name]: outfit};
+  try { CUR = {...await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({outfits})}), job: CUR.job}; render(); }
+  catch(e){ alert(e.message) }
 }
 async function afterCastChange(){
   if (CUR) { CUR = await api('/api/projects/'+CUR.id); render(); } else renderCast();
@@ -963,6 +1084,7 @@ function renderCast(){
       <textarea rows="4" data-k="${k}" data-f="description" placeholder="How they look: age, hair, eyes, clothes, colors…" oninput="CAST_DIRTY=true">${esc(c.description)}</textarea>
       <label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:600">Height
         <input type="number" min="40" max="230" data-k="${k}" data-f="height" value="${c.height||''}" placeholder="${c.height_est ? c.height_est+' (from age)' : 'cm'}" style="width:130px;padding:4px 8px" oninput="CAST_DIRTY=true"> cm</label>
+      ${outfitsHtml(c, k)}
       <button class="btn small" style="align-self:flex-start" onclick="delPerson(${k})">🗑 Delete character</button></div>`;
   }).join('');
   $('#main').innerHTML = `<h2 class="rainbow" style="font-size:40px">${rainbow('Characters')}</h2>
@@ -980,6 +1102,32 @@ function renderCast(){
 }
 function collectPeople(){
   document.querySelectorAll('.person [data-k]').forEach(el => { CAST.people[+el.dataset.k][el.dataset.f] = el.value });
+  document.querySelectorAll('.person [data-pk]').forEach(el => { CAST.people[+el.dataset.pk].outfits[+el.dataset.o][el.dataset.f] = el.value });
+}
+function outfitsHtml(c, k){
+  const list = c.outfits || [], nm = x => esc(x).replace(/'/g,"\\'");
+  list.forEach(o => { if (o.was === undefined) o.was = o.name; });
+  const rows = list.map((o, j) => {
+    const full = `${c.name}::${o.was || o.name}`, v = c.name && o.name && CAST.sheets[skey(full)];
+    return `<div class="outfit">
+      <div class="sheet ${v?'has':''}" tabindex="0" data-name="${esc(full)}"><div class="im">${v ? `<img src="/cast/${skey(full)}.png?v=${v}">` : 'No sheet'}</div>
+        <div class="acts">${c.name && o.name ? `<label class="btn small" style="margin:0">⬆<input type="file" accept="image/*" onchange="uploadSheet('${nm(full)}', this)"></label>
+          <button class="btn small" title="Paste a copied image" onclick="pasteSheet('${nm(full)}')">📋</button>
+          ${v ? `<button class="btn small" title="Remove this sheet" onclick="removeSheet('${nm(full)}')">✕</button>` : ''}` : ''}</div></div>
+      <div class="f"><input type="text" data-pk="${k}" data-o="${j}" data-f="name" value="${esc(o.name)}" placeholder="Outfit name (pijama)" oninput="CAST_DIRTY=true">
+        <textarea rows="3" data-pk="${k}" data-o="${j}" data-f="clothes" placeholder="Viste pijama lila con mariposas… Lleva pantuflas de conejito." oninput="CAST_DIRTY=true">${esc(o.clothes)}</textarea>
+        <a style="font-size:12px;cursor:pointer" onclick="delOutfit(${k},${j})">🗑 remove outfit</a></div></div>`;
+  }).join('');
+  return `<div class="outfits"><h4>👗 Outfits</h4>
+    ${rows || '<div class="hint" style="margin:0">Other clothes for the same character (pijama, uniform, swimsuit…). Face and hair stay; only the clothes change.</div>'}
+    <button class="btn small" style="align-self:flex-start" onclick="addOutfit(${k})">+ Add outfit</button>
+    ${rows ? `<div class="hint" style="margin:0">The outfit's “Viste…” / “Lleva…” sentences replace the same ones in the description. Use it on a page with the 🧩 menu, a whole story with “Outfit in this story”, or write <b>${esc(c.name||'Name')} (${esc(list[0].name||'pijama')})</b> in a picture line. Save, then add its sheet.</div>` : ''}</div>`;
+}
+function addOutfit(k){ collectPeople(); (CAST.people[k].outfits = CAST.people[k].outfits || []).push({name:'', clothes:''}); CAST_DIRTY = true; renderCast(); }
+function delOutfit(k, j){
+  collectPeople(); const o = CAST.people[k].outfits[j];
+  if (o.name && !confirm(`Remove the “${o.name}” outfit? Pages using it go back to the usual clothes.`)) return;
+  CAST.people[k].outfits.splice(j, 1); CAST_DIRTY = true; renderCast();
 }
 function addPerson(){ collectPeople(); CAST.people.push({name:'', description:''}); CAST_DIRTY = true; renderCast();
   const all = document.querySelectorAll('.person .nmin'); all[all.length-1].focus(); }
@@ -992,6 +1140,8 @@ async function savePeople(){
   collectPeople();
   const bad = CAST.people.find(c => (c.name.trim()==='') !== (c.description.trim()===''));
   if (bad) { alert('Each character needs both a name and a description.'); return; }
+  const badO = CAST.people.find(c => (c.outfits||[]).some(o => (o.name.trim()==='') !== (o.clothes.trim()==='')));
+  if (badO) { alert(`Each outfit of ${badO.name} needs both a name and its clothes.`); return; }
   try {
     const r = await api('/api/cast/people', {method:'PUT', body: JSON.stringify({people: CAST.people})});
     CAST = r; CAST_DIRTY = false; renderCast();
@@ -1010,7 +1160,7 @@ async function saveSettings(){
 async function editSlide(i, key, val){
   const slides = CUR.slides.map(() => ({})); slides[i][key] = val;
   gotSlide(i, await api('/api/projects/'+CUR.id, {method:'PUT', body: JSON.stringify({slides})}));
-  if (key === 'prompt' && OPEN.has('prompt-'+i)) loadRefs(i);
+  if (key === 'prompt' && (OPEN.has('prompt-'+i) || OPEN.has('got-'+i))) loadRefs(i);
 }
 async function act(kind, i){
   const url = i===undefined ? `/api/projects/${CUR.id}/${kind}` : `/api/projects/${CUR.id}/slides/${i}/${kind}`;
@@ -1053,8 +1203,20 @@ async function refresh(){
   const changed = JSON.stringify(next) !== JSON.stringify(CUR);
   CUR = next;
   if (changed && !focused) { const y = scrollY; render(); scrollTo(0, y); }
+  else if (changed) RENDER_LATER = true;   // you're typing: redraw once you leave the box
+  document.querySelectorAll('[data-busy]').forEach(b => { b.disabled = !!busy(); });   // Edit/Paint/Repaint wake up even while you type
   if (wasBusy && !busy()) loadLib();
 }
+let RENDER_LATER = false, PRESSING = false;   // never redraw mid-click: the button you're clicking would vanish
+document.addEventListener('pointerdown', () => { PRESSING = true; }, true);
+document.addEventListener('pointerup', () => setTimeout(() => { PRESSING = false; }, 120), true);
+function renderLater(){
+  if (PRESSING) return setTimeout(renderLater, 150);
+  const a = document.activeElement;
+  if (!RENDER_LATER || !CUR || (a && ['TEXTAREA','INPUT','SELECT'].includes(a.tagName))) return;
+  RENDER_LATER = false; const y = scrollY; render(); scrollTo(0, y);
+}
+document.addEventListener('focusout', () => setTimeout(renderLater, 0));
 addEventListener('hashchange', () => { const id = location.hash.slice(1);
   if (id === 'characters') { if (CUR) showCast(); } else if (id === 'voices') { if (CUR) showVoices(); } else if (id === 'music') { if (CUR) showMusic(); } else if (id === 'settings') { if (CUR) showSettings(); } else if (id && (!CUR || CUR.id !== id)) openProject(id); });
 addEventListener('beforeunload', e => { if (CAST_DIRTY && !CUR) { e.preventDefault(); e.returnValue = '' } });

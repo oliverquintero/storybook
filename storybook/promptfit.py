@@ -54,8 +54,10 @@ def _blocks(prompt: str) -> dict[str, list[str]]:
         if kind:
             cur = kind
             out[cur].append(l)
-        elif k == 0:
-            out["style"].append(l)
+        elif cur == "style" and not out["style"]:
+            out["style"].append(l)                # the style line
+        elif cur == "style":
+            out["other"].append(l)                # your own extra lines before the characters are kept
         elif cur in ("chars", "refs"):
             out[cur][-1] += " " + l            # continuation of a long description
         else:
@@ -136,6 +138,49 @@ WINGED_KINDS = {"mariposa", "abeja", "buho", "pajaro", "dragon", "pato", "butter
 SCALY_KINDS = {"triceratops", "braquiosaurio", "velociraptor", "tiranosaurio", "dragon", "tortuga", "pez",
                "brachiosaurus", "t-rex", "tyrannosaurus"}
 WINGED_RE = r"\b(volador\w*|alas|alad\w*|flying|wings?|winged)\b"
+
+
+def _norm_entry(t: str) -> str:
+    return re.sub(r"\s+", " ", t).strip().rstrip(" .;").strip()
+
+
+def _entry_spans(prompt: str, names: list[str]) -> list[tuple[str, int, int]]:
+    """(name, start, end) of each "Name: description" in the prompt's Personajes/Characters lines (the description
+    part only). Names are tried longest first, so "Aitana PJ" isn't read as "Aitana"."""
+    alts = "|".join(re.escape(n) for n in sorted(set(names), key=len, reverse=True))
+    out, pos = [], 0
+    for line in (prompt or "").split("\n"):
+        start, pos = pos, pos + len(line) + 1
+        s = line.lstrip()
+        label = next((l for l in CHARS if s.startswith(l)), None)
+        if not label or not alts:
+            continue
+        b0 = start + len(line) - len(s) + len(label)
+        body = prompt[b0:start + len(line)]
+        ms = list(re.finditer(r"(^|[;.])\s*(" + alts + r")\s*:", body))
+        for k, m in enumerate(ms):
+            end = ms[k + 1].start() + (1 if ms[k + 1].group(1) else 0) if k + 1 < len(ms) else len(body)
+            out.append((m.group(2), b0 + m.end(), b0 + end))
+    return out
+
+
+def char_entries(prompt: str, names: list[str]) -> dict[str, str]:
+    """{name: description} as written in the prompt's Personajes lines."""
+    return {n: _norm_entry(prompt[a:b]) for n, a, b in _entry_spans(prompt, names)}
+
+
+def set_char_entry(prompt: str, names: list[str], name: str, text: str) -> str:
+    """The prompt with `name`'s description in the Personajes lines replaced by text."""
+    for n, a, b in _entry_spans(prompt, names):
+        if n == name:
+            tail = prompt[a:b]
+            end = re.search(r"[\s.;]*$", tail).group(0)
+            return prompt[:a] + " " + _norm_entry(text) + "." + (";" if ";" in end else "") + (" " if end.endswith(" ") else "") + prompt[b:]
+    return prompt
+
+
+def same_entry(a: str, b: str) -> bool:
+    return _norm_entry(a).lower() == _norm_entry(b).lower()
 
 
 def scene_text(prompt: str) -> str:
@@ -295,7 +340,13 @@ def build(prompt: str, chars: list[dict], lang: str,
                                  else PET_EN.format(name=c["name"], kind=_kind(c["description"], es)))
         if ref:
             parts.append(ref)
-            looks = [f"{c['name']}: {_animal_words(short_look(c['description'], look_n)) if c['name'] in pets else short_look(c['description'], look_n)}"
+            for c in sheeted:
+                if c.get("clothes_from_text"):   # an outfit with no sheet of its own: face from the sheet, clothes from the words
+                    parts.append(f"La imagen de {c['name']} muestra solo su cabeza: dibuja su cuerpo completo con la ropa que "
+                                 f"se describe abajo." if es else
+                                 f"The image of {c['name']} shows only the head: draw the whole body wearing the clothes "
+                                 f"described below.")
+            looks = [f"{c['name']}: {_animal_words(full_look(c['description'], look_n)) if c['name'] in pets else short_look(c['description'], look_n)}"
                      for c in sheeted if look_n]
             looks = [l for l in looks if not l.endswith(": ")]
             if looks:

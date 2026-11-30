@@ -23,8 +23,16 @@ def key(name: str) -> str:
     return slugify(name)
 
 
+def sheet_key(name: str) -> str:
+    """File stem of a sheet: "Aitana" → aitana, "Aitana::pijama" (an outfit) → aitana--pijama."""
+    if "::" in name:
+        who, outfit = name.split("::", 1)
+        return f"{key(who)}--{key(outfit)}"
+    return key(name)
+
+
 def sheet(name: str) -> Path | None:
-    p = CAST / f"{key(name)}.png"
+    p = CAST / f"{sheet_key(name)}.png"
     return p if p.exists() else None
 
 
@@ -40,24 +48,162 @@ def save(name: str, data: bytes) -> Path:
     im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
     im.thumbnail((1536, 1536), Image.LANCZOS)
     CAST.mkdir(exist_ok=True)
-    out = CAST / f"{key(name)}.png"
+    out = CAST / f"{sheet_key(name)}.png"
     im.save(out)
     return out
 
 
 def delete(name: str) -> None:
-    (CAST / f"{key(name)}.png").unlink(missing_ok=True)
+    (CAST / f"{sheet_key(name)}.png").unlink(missing_ok=True)
+
+
+_NAMES: tuple = (None, [])
+
+
+def _saved_names() -> list[str]:
+    """Normalized names of the saved characters (cached until characters.json changes)."""
+    global _NAMES
+    try:
+        m = PEOPLE.stat().st_mtime
+    except OSError:
+        return []
+    if _NAMES[0] != m:
+        _NAMES = (m, [P._norm(c["name"]) for c in load_people()])
+    return _NAMES[1]
+
+
+def _longer(n: str) -> list[str]:
+    """Saved names that contain name `n` as whole words ("aitana pj" for "aitana"), longest first."""
+    pat = r"\b" + re.escape(n) + r"\b"
+    return sorted({L for L in _saved_names() if len(L) > len(n) and re.search(pat, L)}, key=len, reverse=True)
 
 
 def mentions(prompt: str, name: str) -> bool:
-    return re.search(r"\b" + re.escape(P._norm(name)) + r"\b", P._norm(prompt)) is not None
+    n, t = P._norm(name), P._norm(prompt)
+    for L in _longer(n):                       # "Aitana PJ" is not a mention of "Aitana"
+        t = re.sub(r"\b" + re.escape(L) + r"\b", " ", t)
+    return re.search(r"\b" + re.escape(n) + r"\b", t) is not None
+
+
+# ---------------------------------------------------------------- outfits (same character, other clothes)
+_CLOTHES_VERBS = ("viste", "lleva", "wears", "is wearing")
+
+
+def _sentences(text: str) -> list[str]:
+    return [x.strip() for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x.strip()]
+
+
+def _verb(sentence: str) -> str | None:
+    t = P._norm(sentence)
+    return next((v for v in _CLOTHES_VERBS if t.startswith(v + " ")), None)
+
+
+def apply_clothes(description: str, clothes: str) -> str:
+    """The description with the outfit's clothes instead of the usual ones: each "Viste…"/"Lleva…" sentence of
+    the outfit replaces the description's sentence with the same verb (face, hair and age stay)."""
+    new = _sentences(clothes)
+    if new and not _verb(new[0]):
+        new[0] = "Viste " + new[0][0].lower() + new[0][1:]
+    swap = {_verb(x) for x in new if _verb(x)}
+    keep = [x for x in _sentences(description) if _verb(x) not in swap]
+    out = " ".join(x if x.endswith((".", "!", "?")) else x + "." for x in new + keep)
+    return out
+
+
+def outfit_of(c: dict, outfit: str) -> dict | None:
+    return next((o for o in c.get("outfits") or [] if key(o["name"]) == key(outfit)), None)
+
+
+def tagged_outfit(prompt: str, c: dict) -> str | None:
+    """An outfit written right after the name in a picture line: "Aitana (pijama) acomoda…"."""
+    for m in re.finditer(_name_re(c["name"]) + r"\s*\(\s*([^)]{1,40}?)\s*\)", prompt, flags=re.I):
+        o = outfit_of(c, m.group(1))
+        if o:
+            return o["name"]
+    return None
+
+
+def strip_outfit_tags(prompt: str, chars: list[dict]) -> str:
+    """Remove "(pijama)" after a name before painting — the outfit goes in through the description and sheet."""
+    for c in chars:
+        names = [re.escape(o["name"]) for o in c.get("outfits") or []]
+        if names:
+            prompt = re.sub("(" + _name_re(c["name"]) + r")\s*\(\s*(?:" + "|".join(names) + r")\s*\)",
+                            lambda m: m.group(1), prompt, flags=re.I)
+    return prompt
+
+
+def head_ref(p: Path) -> Path:
+    """The head and hair from a full-body sheet (cast/_heads/), for an outfit with no sheet of its own: the face
+    stays the same, and the usual clothes aren't shown — given the whole sheet, the model copies them."""
+    out = CAST / "_heads" / p.name
+    if out.exists() and out.stat().st_mtime >= p.stat().st_mtime:
+        return out
+    im = Image.open(p).convert("RGBA")
+    W, H = im.size
+    bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+    flat = Image.alpha_composite(bg, im).convert("RGB")
+    box = Image.eval(flat.convert("L"), lambda v: 255 if v < 245 else 0).getbbox() or (0, 0, W, H)
+    x0, y0, x1, y1 = box
+    bottom = y0 + 0.26 * (y1 - y0)                     # head + hair of a full-body sheet
+    try:
+        from . import faces
+        fs = faces.detect(p).get("faces") or []
+        if fs:
+            f = max(fs, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+            fy1, fh = f[3] * H, (f[3] - f[1]) * H
+            bottom = min(bottom, fy1 + 0.5 * fh)       # just under the chin: no collar, no shirt
+    except Exception:
+        pass
+    pad = 0.04 * (x1 - x0)
+    crop = flat.crop((max(0, int(x0 - pad)), max(0, int(y0 - pad)), min(W, int(x1 + pad)), int(bottom)))
+    out.parent.mkdir(exist_ok=True)
+    crop.save(out)
+    return out
+
+
+def dress(c: dict, outfit: str) -> dict:
+    """A copy of character c wearing `outfit`: its clothes in the description, its sheet if it has one
+    (else only the head of the usual sheet, and the prompt says the clothes come from the words)."""
+    o = outfit_of(c, outfit)
+    if not o:
+        return c
+    own = sheet(f"{c['name']}::{o['name']}")
+    base = sheet(c["name"])
+    return {**c, "description": apply_clothes(c["description"], o["clothes"]), "outfit": o["name"],
+            "sheet_path": own or (head_ref(base) if base else None), **({} if own else {"clothes_from_text": True})}
+
+
+def _clothes(desc: str) -> set[str]:
+    return {re.sub(r"\s+", " ", x).strip(" .").lower() for x in _sentences(desc or "") if _verb(x)}
+
+
+def page_look(c: dict, text: str) -> dict:
+    """Character c as described for one page only (typed in that page's Personajes line). If the clothes differ
+    from the ones in their picture, only the head of the picture is sent, so the model takes the clothes from the words."""
+    out = {**c, "description": text, "page_look": True}
+    if animals([c]):          # an animal's look is its fur: its picture would undo the change, so it's described in words
+        out["sheet_path"] = None
+        return out
+    if _clothes(text) != _clothes(c["description"]) and not c.get("clothes_from_text"):
+        base = c["sheet_path"] if "sheet_path" in c else sheet(c["name"])
+        if base:
+            out.update(sheet_path=head_ref(base), clothes_from_text=True)
+    return out
+
+
+def rename_outfit_sheet(name: str, was: str, now: str) -> None:
+    """An outfit was renamed: its sheet follows it."""
+    a, b = CAST / f"{sheet_key(name + '::' + was)}.png", CAST / f"{sheet_key(name + '::' + now)}.png"
+    if was and now and a != b and a.exists() and not b.exists():
+        a.rename(b)
 
 
 def refs_for(prompt: str, characters: list[dict]) -> list[tuple[str, Path]]:
     """Characters named in this picture's prompt that have a sheet, in cast order."""
     out = []
     for c in characters:
-        p = sheet(c["name"])
+        p = c["sheet_path"] if "sheet_path" in c else sheet(c["name"])
         if p and mentions(prompt, c["name"]):
             out.append((c["name"], p))
     return out
@@ -88,7 +234,8 @@ def load_people() -> list[dict]:
     except Exception:
         return []
     return [{"name": c["name"].strip(), "description": c["description"].strip(),
-             **({"height": c["height"]} if c.get("height") else {})}
+             **({"height": c["height"]} if c.get("height") else {}),
+             **({"outfits": c["outfits"]} if c.get("outfits") else {})}
             for c in data if c.get("name", "").strip() and c.get("description", "").strip()]
 
 
@@ -103,7 +250,14 @@ def save_people(people: list[dict]) -> list[dict]:
                 h = round(float(c.get("height") or 0))
             except (TypeError, ValueError):
                 h = 0
-            clean.append({"name": name, "description": desc, **({"height": h} if 40 <= h <= 230 else {})})
+            outfits, oseen = [], set()
+            for o in c.get("outfits") or []:
+                on, oc = (o.get("name") or "").strip(), (o.get("clothes") or "").strip()
+                if on and oc and key(on) not in oseen:
+                    oseen.add(key(on))
+                    outfits.append({"name": on, "clothes": oc})
+            clean.append({"name": name, "description": desc, **({"height": h} if 40 <= h <= 230 else {}),
+                          **({"outfits": outfits} if outfits else {})})
     tmp = PEOPLE.with_suffix(".tmp")
     tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2))
     tmp.replace(PEOPLE)
@@ -153,9 +307,16 @@ _ACCENTS = {"a": "aáàäâ", "e": "eéèëê", "i": "iíìïî", "o": "oóòö�
 
 def _name_re(name: str) -> str:
     """Regex for a name that ignores accents and case (María = Maria)."""
-    out = ""
-    for ch in P._norm(name):
-        out += f"[{_ACCENTS[ch]}]" if ch in _ACCENTS else re.escape(ch)
+    def chars(text):
+        o = ""
+        for ch in text:
+            o += r"\s+" if ch == " " else (f"[{_ACCENTS[ch]}]" if ch in _ACCENTS else re.escape(ch))
+        return o
+    n = P._norm(name)
+    out = chars(n)
+    for L in _longer(n):                       # "Aitana" must not match the start of "Aitana PJ"
+        if L.startswith(n + " "):
+            out += r"(?!" + chars(L[len(n):]) + r"\b)"
     return r"(?<!\w)" + out + r"(?!\w)"
 
 

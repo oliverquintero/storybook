@@ -203,12 +203,24 @@ def parse_story_full(text: str) -> tuple[str | None, list[tuple[str, str | None]
     return cover, pages, moods
 
 
+def names_hit(t: str, characters: list[dict]) -> list[dict]:
+    """Characters named in normalized text `t`. Longer names are matched first and blanked out, so
+    "Aitana PJ" counts as Aitana PJ only — not also as Aitana."""
+    hit = set()
+    for c in sorted(characters, key=lambda c: len(_norm(c["name"])), reverse=True):
+        pat = r"\b" + re.escape(_norm(c["name"])) + r"\b"
+        if re.search(pat, t):
+            hit.add(id(c))
+            t = re.sub(pat, " ", t)
+    return [c for c in characters if id(c) in hit]
+
+
 def named_in(scene: str, characters: list[dict]) -> list[dict]:
     """Characters a picture line names (the whole cast for group words like "los cuatro amigos")."""
     t = _norm(scene)
     if re.search(GROUP_WORDS, t):
         return list(characters)
-    return [c for c in characters if re.search(r"\b" + re.escape(_norm(c["name"])) + r"\b", t)]
+    return names_hit(t, characters)
 
 
 def parse_characters(text: str) -> list[dict]:
@@ -233,7 +245,7 @@ def characters_in(page_text: str, characters: list[dict], fallback: list[dict] |
     t = _norm(page_text)
     if re.search(GROUP_WORDS, t):
         return list(characters)
-    found = [c for c in characters if re.search(r"\b" + re.escape(_norm(c["name"])) + r"\b", t)]
+    found = names_hit(t, characters)
     return found or (fallback or list(characters))
 
 

@@ -89,6 +89,91 @@ def _do_audio(proj: dict, i: int, new_seed: bool = False) -> None:
         s["voice_seed"] = random.randint(1, 10_000_000)
 
 
+def _outfit(proj: dict, s: dict, c: dict) -> str | None:
+    """Which outfit character c wears on page s: the page's menu ("-" = usual clothes), then "(pijama)" after the
+    name in the picture line, then the story's default. None = the usual clothes."""
+    if not c.get("outfits"):
+        return None
+    pick = (s.get("outfits") or {}).get(c["name"], "")
+    if pick == "-":
+        return None
+    for o in ([pick] if pick else []) + [C.tagged_outfit(s.get("prompt", ""), c) or "",
+                                          (proj.get("outfits") or {}).get(c["name"], "")]:
+        if o and C.outfit_of(c, o):
+            return C.outfit_of(c, o)["name"]
+    return None
+
+
+def _page_chars(proj: dict, s: dict) -> list[dict]:
+    """The story's characters plus any saved character this page's picture prompt names (typed only in the
+    picture prompt, never in the story text) — each one dressed in the outfit it wears on this page."""
+    chars = PR.characters(proj)
+    have = {C.key(c["name"]) for c in chars}
+    extra = [c for c in C.load_people() if C.key(c["name"]) not in have and C.mentions(s.get("prompt", ""), c["name"])]
+    out, looks = [], s.get("looks") or {}
+    for c in chars + extra:
+        o = _outfit(proj, s, c)
+        c = C.dress(c, o) if o else c
+        out.append(C.page_look(c, looks[c["name"]]) if looks.get(c["name"]) else c)
+    return out
+
+
+def _entry_names(proj: dict, s: dict) -> list[str]:
+    return list({c["name"] for c in PR.characters(proj) + C.load_people()})
+
+
+def _track_looks(proj: dict, s: dict, old_prompt: str) -> None:
+    """The picture prompt was edited: a character whose "Name: description" in the Personajes line changed now
+    looks that way on this page only (s["looks"]); written back to the usual description, it goes back to normal."""
+    names = _entry_names(proj, s)
+    before, after = PF.char_entries(old_prompt, names), PF.char_entries(s["prompt"], names)
+    looks = dict(s.get("looks") or {})
+    usual = {c["name"]: c["description"] for c in _page_chars(proj, {**s, "looks": {}})}
+    for n, text in after.items():
+        if n in before and PF.same_entry(before[n], text):
+            continue                                    # untouched
+        if n in usual and PF.same_entry(usual[n], text):
+            looks.pop(n, None)
+        else:
+            looks[n] = text
+    for n in list(looks):
+        if n not in after:                              # its entry was deleted
+            looks.pop(n)
+    if looks:
+        s["looks"] = looks
+    else:
+        s.pop("looks", None)
+
+
+def _outfits_now(proj: dict) -> list[dict]:
+    """Per page: character → outfit worn (to see which pages a change touches)."""
+    out = []
+    for s in proj["slides"]:
+        chars = [c for c in PR.characters(proj) + C.load_people() if c.get("outfits") and C.mentions(s.get("prompt", ""), c["name"])]
+        out.append({c["name"]: _outfit(proj, s, c) for c in chars})
+    return out
+
+
+def _mark_outfit_changes(proj: dict, before: list[dict]) -> None:
+    for s, b, a in zip(proj["slides"], before, _outfits_now(proj)):
+        if b != a and s.get("image"):
+            s["image_stale"] = True
+            proj["video_stale"] = True
+
+
+def _mark_outfit_stale(name: str, outfit: str) -> None:
+    """An outfit's clothes or sheet changed: every page (any story) where that character wears it needs repainting."""
+    for f in PR.PROJECTS.glob("*/project.json"):
+        def mark(p):
+            for s in p["slides"]:
+                c = next((c for c in C.load_people() if c["name"] == name), None)
+                if c and s.get("image") and C.mentions(s.get("prompt", ""), name) and \
+                        C.key(_outfit(p, s, c) or "") == C.key(outfit):
+                    s["image_stale"] = True
+                    p["video_stale"] = True
+        _edit_now_and_during_job(f.parent.name, mark)
+
+
 def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = False) -> None:
     """Paint page i. as_option: add the picture to the page's options instead of replacing its picture
     (the current picture stays until the user picks another one)."""
@@ -98,7 +183,7 @@ def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = Fals
     rel = _versioned(f"img/s{i:02d}{'_opt' if as_option else ''}.png")
     prompt, refs = s["prompt"], []
     names: list[str] = []
-    chars = PR.characters(proj)
+    chars = _page_chars(proj, s)
     groups = None
     use_openai = proj.get("painter") == "openai"
     max_refs = OI.MAX_REFS if use_openai else images.MAX_REFS
@@ -107,7 +192,7 @@ def _do_image(proj: dict, i: int, new_seed: bool = False, as_option: bool = Fals
         groups = groups or None
         refs = [ps[0] if len(ps) == 1 else ps for _, ps in groups] if groups else []
     # scene first, short descriptions, under the models' 512-token limit
-    prompt = PF.build(s["prompt"], chars, proj.get("lang", "es"), groups, s.get("animals"))
+    prompt = PF.build(C.strip_outfit_tags(s["prompt"], chars), chars, proj.get("lang", "es"), groups, s.get("animals"))
     scales = _ref_scales(groups, chars) if groups else None
     if use_openai:
         res = OI.generate(prompt, PR.path(proj["id"]) / rel, orientation=proj["orientation"], refs=refs,
@@ -135,7 +220,7 @@ def _edit_refs(proj: dict, refs: list) -> list[tuple[str, Path]]:
         if r.get("name"):
             p = C.sheet(r["name"])
             if p:
-                out.append((r["name"], p))
+                out.append((r["name"].replace("::", " (") + (")" if "::" in r["name"] else ""), p))
         elif r.get("file") and re.fullmatch(r"refs/[a-z0-9-]+\.png", r["file"]) and (d / r["file"]).exists():
             out.append(((r.get("label") or "the reference").strip()[:60], d / r["file"]))
     return out
@@ -750,6 +835,10 @@ def update_project(pid: str, data: dict):
               "painter", "openai_quality"):
         if k in data:
             proj[k] = data[k]
+    if "outfits" in data:
+        before = _outfits_now(proj)
+        proj["outfits"] = {k: v for k, v in (data["outfits"] or {}).items() if v}
+        _mark_outfit_changes(proj, before)
     for i, upd in enumerate(data.get("slides") or []):
         if i >= len(proj["slides"]):
             break
@@ -757,7 +846,9 @@ def update_project(pid: str, data: dict):
         if "text" in upd and upd["text"] != s["text"]:
             s["text"], s["audio_stale"] = upd["text"], True
         if "prompt" in upd and upd["prompt"] != s["prompt"]:
+            old = s["prompt"]
             s["prompt"], s["image_stale"] = upd["prompt"], True
+            _track_looks(proj, s, old)
         if "mood_manual" in upd:
             s["mood_manual"] = M.mood_key(upd["mood_manual"]) if upd["mood_manual"] else None
     if voice_changed:
@@ -892,10 +983,14 @@ def _ref_url(pid: str, p: Path) -> str | None:
     v = int(p.stat().st_mtime)
     if p.parent == C.CAST:
         return f"/cast/{p.name}?v={v}"
+    if p.parent == C.CAST / "_heads":
+        return f"/cast/_heads/{p.name}?v={v}"
     return f"/files/{pid}/{p.relative_to(PR.path(pid)).as_posix()}?v={v}"
 
 
 def _ref_kind(pid: str, p: Path) -> str:
+    if p.parent == C.CAST / "_heads":
+        return "head"
     if p.parent == C.CAST:
         return "sheet"
     return "creature" if p.parent.name == "creatures" else "upload"
@@ -908,7 +1003,7 @@ def slide_refs(pid: str, i: int):
     if not 0 <= i < len(proj["slides"]):
         raise HTTPException(404)
     s = proj["slides"][i]
-    chars = PR.characters(proj)
+    chars = _page_chars(proj, s)
     mx = _max_refs(proj)
     groups, _ = _plan_refs(proj, s, chars, mx, paint=False)
     edit = s.get("ref_edit") or {}
@@ -929,7 +1024,57 @@ def slide_refs(pid: str, i: int):
             "items": items, "off": edit.get("off", []), "add": edit.get("add", []),
             "files": [{"file": f, "label": l} for f, l in uploaded.items()], "addable": addable,
             "animals": _page_animals(s, chars),
-            "last": s.get("refs") or []}
+            "outfits": [{"name": c["name"], "options": [o["name"] for o in c["outfits"]],
+                         "pick": (s.get("outfits") or {}).get(c["name"], ""), "wearing": c.get("outfit"),
+                         "story": (proj.get("outfits") or {}).get(c["name"], "")}
+                        for c in chars if c.get("outfits") and C.mentions(s["prompt"], c["name"])],
+            "last": s.get("refs") or [],
+            # the prompt the next painting of this page sends, built exactly as _do_image builds it
+            "next_prompt": PF.build(C.strip_outfit_tags(s["prompt"], chars), chars, proj.get("lang", "es"),
+                                    (groups or None) if _refs_usable(proj) else None, s.get("animals"))}
+
+
+@app.post("/api/projects/{pid}/slides/{i}/look/reset")
+def reset_look(pid: str, i: int, data: dict):
+    """{"name": "Aitana"}: page i goes back to the Characters page description (its Personajes entry is rewritten)."""
+    name = str(data.get("name") or "")
+
+    def change(p):
+        if not 0 <= i < len(p["slides"]):
+            raise HTTPException(404)
+        s = p["slides"][i]
+        looks = s.get("looks") or {}
+        if name not in looks:
+            return
+        looks.pop(name)
+        if not looks:
+            s.pop("looks", None)
+        usual = next((c["description"] for c in _page_chars(p, s) if c["name"] == name), None)
+        if usual:
+            s["prompt"] = PF.set_char_entry(s["prompt"], _entry_names(p, s), name, usual)
+        if s.get("image"):
+            s["image_stale"] = True
+            p["video_stale"] = True
+    _edit_now_and_during_job(pid, change)
+    return get_project(pid)
+
+
+@app.post("/api/projects/{pid}/slides/{i}/outfit")
+def set_outfit(pid: str, i: int, data: dict):
+    """{"name": "Aitana", "outfit": "pijama" | "-" (usual clothes) | "" (automatic)} for page i."""
+    name, outfit = str(data.get("name") or ""), str(data.get("outfit") or "")
+
+    def change(p):
+        if not 0 <= i < len(p["slides"]):
+            raise HTTPException(404)
+        before = _outfits_now(p)
+        o = p["slides"][i].setdefault("outfits", {})
+        if outfit:
+            o[name] = outfit
+        else:
+            o.pop(name, None)
+        _mark_outfit_changes(p, before)
+    return _edit_now_and_during_job(pid, change)
 
 
 def _page_animals(s: dict, chars: list[dict]) -> list[dict]:
@@ -1044,7 +1189,7 @@ async def replace_creature(pid: str, file: UploadFile, path: str = Form(...)):
 
     def mark(p):
         for s in p["slides"]:
-            if s.get("image") and any(target in ps for _, ps in _plan_refs(p, s, chars, _max_refs(p), paint=False)[0]):
+            if s.get("image") and any(target in ps for _, ps in _plan_refs(p, s, _page_chars(p, s), _max_refs(p), paint=False)[0]):
                 s["image_stale"] = True
     return _edit_now_and_during_job(pid, mark)
 
@@ -1059,7 +1204,7 @@ def repaint_creature(pid: str, data: dict):
     chars = PR.characters(proj)
     target = PR.path(pid) / path
     hits = [n for n, s in enumerate(proj["slides"])
-            if any(target in ps for _, ps in _plan_refs(proj, s, chars, _max_refs(proj), paint=False)[0])]
+            if any(target in ps for _, ps in _plan_refs(proj, s, _page_chars(proj, s), _max_refs(proj), paint=False)[0])]
     target.unlink(missing_ok=True)
 
     def mark(p):
@@ -1326,9 +1471,17 @@ def list_cast():
 @app.put("/api/cast/people")
 def save_people(data: dict):
     old = C.load_people()
+    for c in data.get("people") or []:
+        for o in c.get("outfits") or []:
+            C.rename_outfit_sheet(str(c.get("name") or "").strip(), str(o.get("was") or "").strip(), str(o.get("name") or "").strip())
     C.save_people(data.get("people") or [])
     out = list_cast()
     out["repaint"] = PR.refresh_prompts(old)
+    was = {(C.key(c["name"]), C.key(o["name"])): o["clothes"] for c in old for o in c.get("outfits") or []}
+    for c in C.load_people():
+        for o in c.get("outfits") or []:
+            if was.get((C.key(c["name"]), C.key(o["name"]))) != o["clothes"]:
+                _mark_outfit_stale(c["name"], o["name"])
     return out
 
 
@@ -1351,15 +1504,22 @@ async def upload_sheet(name: str, file: UploadFile):
         C.save(name, await file.read())
     except Exception:
         raise HTTPException(400, "That file isn't a picture I can read (use PNG, JPG or WEBP).")
-    _mark_cast_stale(name)
+    _sheet_changed(name)
     return list_cast()
 
 
 @app.delete("/api/cast/{name}")
 def delete_sheet(name: str):
     C.delete(name)
-    _mark_cast_stale(name)
+    _sheet_changed(name)
     return list_cast()
+
+
+def _sheet_changed(name: str) -> None:
+    if "::" in name:
+        _mark_outfit_stale(*name.split("::", 1))
+    else:
+        _mark_cast_stale(name)
 
 
 @app.delete("/api/projects/{pid}")
